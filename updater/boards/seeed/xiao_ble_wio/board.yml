@@ -1,0 +1,10 @@
+# XIAO nRF52840 + Wio-SX1262 — a *variant* of upstream's xiao_ble, not a new
+# board: target `xiao_ble/nrf52840/wio`. Same SoC, same UF2 bootloader, same
+# 2 MB QSPI flash, same partitions; the only difference is an SX1262 on the
+# back connector. As an extension, everything upstream keeps describing the
+# XIAO itself, and this directory describes only the module.
+board:
+  extend: xiao_ble
+  variants:
+    - name: wio
+      qualifier: nrf52840

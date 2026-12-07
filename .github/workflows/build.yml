@@ -89,9 +89,30 @@ jobs:
           # numbers to updater/rak4631_partitions.dtsi.
           - board: rak4631/nrf52840
             slug: rak4631
+            gdfu: "y"         # an SX1262 on board: GDFU must be compiled in
             low: "0x26000"    # MBR + SoftDevice S140 6.1.1 sit below it
             slot0: "0x30000"
             limit: "0xf4000"  # uf2_boot_partition — overwriting it bricks USB
+          # The XIAO nRF52840 with a Wio-SX1262 on its back: a *variant* of
+          # xiao_ble, so the same geometry, and a separate release because it
+          # carries the GDFU transport. The slug is not the board name here —
+          # two assets cannot both be called xiao_ble — which is why the stager
+          # reads the target out of <base>-board.txt rather than the filename.
+          - board: xiao_ble/nrf52840/wio
+            slug: xiao_ble_wio
+            gdfu: "y"         # an SX1262 on board: GDFU must be compiled in
+            low: "0x27000"
+            slot0: "0x31000"
+            limit: "0xf4000"
+          # Seeed Wio Tracker L1 (Pro). Seeed's build of the same UF2
+          # bootloader, S140 7.3.0, so the XIAO's numbers. A custom board in
+          # updater/boards/seeed/, not upstream.
+          - board: wio_tracker_l1/nrf52840
+            slug: wio_tracker_l1
+            gdfu: "y"         # an SX1262 on board: GDFU must be compiled in
+            low: "0x27000"
+            slot0: "0x31000"
+            limit: "0xf4000"
           # The XIAO MG24 *is* a row here, unlike the Espressif boards, and the
           # reason is only about the compiler: this is a Cortex-M33, so the ARM
           # cross-compiler in Nordic's container builds it. What it does need is
@@ -233,10 +254,30 @@ jobs:
           CFG=updater/build/updater/zephyr/.config
           grep -q '^CONFIG_BT=y' "$CFG" || {
             echo "::error::CONFIG_BT is not set in the built image"; exit 1; }
-          grep -q '^CONFIG_BT_CENTRAL=y' "$CFG" || {
-            echo "::error::CONFIG_BT_CENTRAL is not set — this device could not flash a target"
-            exit 1; }
+          # The central role comes with CONFIG_APP_BLE_DFU, which is off by
+          # design on the GDFU boards (updater/Kconfig) — so a GDFU row must
+          # *not* carry it, and every other row must.
+          if [ "${{ matrix.gdfu }}" = "y" ]; then
+            if grep -q '^CONFIG_APP_BLE_DFU=y' "$CFG"; then
+              echo "::error::CONFIG_APP_BLE_DFU is on for a GDFU board — ~81 KB it should not carry"
+              exit 1; fi
+          else
+            grep -q '^CONFIG_BT_CENTRAL=y' "$CFG" || {
+              echo "::error::CONFIG_BT_CENTRAL is not set — this device could not flash a target"
+              exit 1; }
+          fi
           echo "BT: $(grep -c '^CONFIG_BT' "$CFG") symbols set"
+
+      - name: GDFU is in the image where the board has the radio
+        # CONFIG_APP_GDFU depends on DT_HAS_SEMTECH_SX1262_ENABLED, so a board
+        # whose lora node lost `status = "okay"` builds clean with the
+        # transport silently gone — the Kconfig rule in CLAUDE.md. The row
+        # says which boards must have it.
+        if: matrix.gdfu == 'y'
+        run: |
+          grep -q '^CONFIG_APP_GDFU=y' updater/build/updater/zephyr/.config || {
+            echo "::error::CONFIG_APP_GDFU is not set — this board's GDFU transport is missing"
+            exit 1; }
 
       - name: Stage release artifacts
         run: |

@@ -102,6 +102,32 @@ static int best_match_in_dir(const char *dir, const char *pat,
 	return best[0] ? 0 : -ENOENT;
 }
 
+bool firmware_map_name_matches(const char *peer_name, const char *mapping)
+{
+	if (!peer_name || !peer_name[0] || !mapping || !mapping[0]) {
+		return false;
+	}
+
+	char buf[MAPPING_COPY_MAX];
+	snprintf(buf, sizeof(buf), "%s", mapping);
+
+	char *save = NULL;
+	for (char *rule = strtok_r(buf, "|", &save); rule;
+	     rule = strtok_r(NULL, "|", &save)) {
+		char *colon = strchr(rule, ':');
+		if (!colon) continue;
+		*colon = '\0';
+		char *namepat = trim(rule);
+		/* Same substring semantics as firmware_map_resolve(), and the
+		 * same empty-half rule: a rule resolve() would skip cannot be
+		 * what makes a peer look like a target. */
+		if (*namepat && *trim(colon + 1) && strstr(peer_name, namepat)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 int firmware_map_resolve(const char *peer_name, const char *mapping,
 			 const char *dir, char *out_path, size_t out_sz,
 			 char *err, size_t err_sz)

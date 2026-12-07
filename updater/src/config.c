@@ -91,6 +91,11 @@ static void apply_defaults(struct app_config *c)
 	 * that the thing you have to switch on would be backwards. Costs
 	 * nothing on a board with no WiFi radio. */
 	c->wifi_ota       = true;
+	/* 864.1 MHz: every GDFU-capable board here has an 868/915 MHz front
+	 * end. See config.h for why this has to match the targets. */
+	c->gdfu_profile   = 2;
+	/* GDFU's own default on both ends. */
+	c->gdfu_tx_power  = 10;
 	/* Erase-aware pacing. The target erases each 4 KB page lazily on the
 	 * first write that touches it (~100 ms, buffering into an 8-slot ring),
 	 * then writes each 244 B store in ~2.5 ms. One packet per page is
@@ -213,6 +218,15 @@ static void apply_kv(struct app_config *c, const char *key, const char *val)
 		}
 	} else if (!strcmp(key, "wifi_ota")) {
 		c->wifi_ota = parse_bool(val);
+	} else if (!strcmp(key, "gdfu_profile")) {
+		/* The three the RF contract defines. Anything else is a
+		 * frequency no GDFU bootloader listens on. */
+		if (n >= 1 && n <= 3) c->gdfu_profile = (uint8_t)n;
+	} else if (!strcmp(key, "gdfu_tx_power")) {
+		/* The target's SET_TX_POWER range: it NACKs outside 10..22,
+		 * and a power this radio uses but cannot ask the target for
+		 * would make the link asymmetric for no reason. */
+		if (n >= 10 && n <= 22) c->gdfu_tx_power = (int8_t)n;
 	} else if (!strcmp(key, "pkt_gap_ms")) {
 		if (n >= 0 && n <= 1000) c->pkt_gap_ms = (uint16_t)n;
 	} else if (!strcmp(key, "erase_pause_ms")) {

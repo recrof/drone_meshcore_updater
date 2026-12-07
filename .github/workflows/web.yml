@@ -220,6 +220,10 @@ jobs:
       - name: MD5 tests
         run: node web/test/md5.test.mjs
 
+      - name: GDFU codec matches the protocol's vectors and enums
+        # Compiles updater/src/gdfu_frame.c on the runner, like md5.test.mjs.
+        run: node web/test/gdfu.test.mjs
+
       - name: ESP32-S3 ROM loader tests
         run: node web/test/esptool.test.mjs
 

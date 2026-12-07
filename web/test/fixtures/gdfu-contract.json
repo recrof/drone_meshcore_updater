@@ -1,0 +1,50 @@
+{
+  "_source": "jbrazio/gdfu-bootloader @ 8278288cb0a0e4d863260ef809795270ff647acf (2026-11-29), MIT. frames: tests/test-vectors.json verbatim (gdfu-proxy carries a byte-identical copy). Everything else: src/radio/gdfu_frame.h, src/radio/gdfu_config.h and src/boards/*/board.mk. Refresh by re-reading those files, never by editing these numbers to match our header.",
+  "version": 1,
+  "frames": [
+    {
+      "name": "data-round-trip",
+      "hex": "47444655010401000102030401020304050607080A0B0C0D101112130002AABB67F3218B",
+      "valid": true
+    },
+    {
+      "name": "data-crc-corrupt",
+      "hex": "47444655010401000102030401020304050607080A0B0C0D101112130002AABB67F3218A",
+      "valid": false,
+      "error": "CRC"
+    }
+  ],
+  "constants": {
+    "GDFU_PROTOCOL_VERSION": 1,
+    "GDFU_HEADER_SIZE": 30,
+    "GDFU_CRC_SIZE": 4,
+    "GDFU_MAX_PAYLOAD": 192,
+    "GDFU_BEACON_INTERVAL_MS": 5000,
+    "GDFU_SESSION_TIMEOUT_MS": 30000,
+    "GDFU_DATA_ACK_TIMEOUT_MS": 2000,
+    "GDFU_CONTROL_TIMEOUT_MS": 10000,
+    "GDFU_MAX_RETRIES": 5
+  },
+  "tx_power": { "min": 10, "max": 22, "default": 10 },
+  "profiles": { "1": 433175000, "2": 864100000, "3": 915000000 },
+  "packet_types": {
+    "GDFU_PKT_BEACON": 1, "GDFU_PKT_START": 2, "GDFU_PKT_READY": 3,
+    "GDFU_PKT_DATA": 4, "GDFU_PKT_ACK": 5, "GDFU_PKT_NACK": 6,
+    "GDFU_PKT_STATUS": 7, "GDFU_PKT_FINISH": 8, "GDFU_PKT_COMPLETE": 9,
+    "GDFU_PKT_ABORT": 10, "GDFU_PKT_ERROR": 11, "GDFU_PKT_SET_TX_POWER": 12
+  },
+  "nack_codes": {
+    "GDFU_NACK_PROFILE": 2, "GDFU_NACK_SESSION": 4, "GDFU_NACK_MALFORMED": 5,
+    "GDFU_NACK_SEQUENCE": 6, "GDFU_NACK_IMAGE_META": 8, "GDFU_NACK_IMAGE_CRC": 9,
+    "GDFU_NACK_FLASH": 11, "GDFU_NACK_RADIO": 13, "GDFU_NACK_BUSY": 14
+  },
+  "boards": {
+    "1": "heltec_t114",
+    "2": "promicro_nrf52840",
+    "3": "sensecap_solar_p1",
+    "4": "wiscore_rak3401",
+    "5": "wiscore_rak4631_board",
+    "6": "xiao_nrf52840_ble",
+    "7": "xiao_nrf52840_ble_sense"
+  }
+}

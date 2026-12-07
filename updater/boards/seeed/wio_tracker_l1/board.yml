@@ -1,0 +1,13 @@
+# Seeed Wio Tracker L1 (Pro) — nRF52840 + SX1262 + 2 MB QSPI flash.
+#
+# Not in the pinned Zephyr tree, so it is a custom board here, ported from
+# ZephCore's pre-upstream definition (MIT) and stripped to what the updater
+# uses: the radio, the flash, the LED, the battery and USB. The OLED, GPS,
+# joystick, buzzer and Grove bus are not described at all, which leaves
+# their pins at reset state rather than half-configured.
+board:
+  name: wio_tracker_l1
+  full_name: Seeed Wio Tracker L1
+  vendor: seeed
+  socs:
+    - name: nrf52840

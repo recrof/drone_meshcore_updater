@@ -1,0 +1,73 @@
+/*
+ * Seeed Wio Tracker L1 (Pro) — application overlay.
+ *
+ * Same partition table as the XIAO nRF52840: same SoC, same UF2 bootloader
+ * family (Seeed's OTAFIX 0.9.2 build), same S140 7.3.0, so the same 0x27000.
+ * The 2 MB P25Q16H is the filesystem, whole.
+ */
+#include "../common.dtsi"
+#include "../nrf52840_partitions.dtsi"
+
+/ {
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+	};
+
+	/* One LED, so led.c's single-LED scheme. */
+	aliases {
+		status-led = &user_led;
+	};
+};
+
+&p25q16h {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		lfs_partition: partition@0 {
+			label = "littlefs_storage";
+			reg = <0x00000000 DT_SIZE_M(2)>;
+		};
+	};
+};
+
+/*
+ * Battery: AIN7 (P0.31) behind a divider enabled by P0.04, active HIGH —
+ * the opposite of the XIAO's, which is the polarity trap (1b) waiting to be
+ * copied. The 2:1 ratio is ZephCore's (`vbat-mv-multiplier` 7236 at a 3.6 V
+ * range = 2 x 3600 plus 0.5% gain trim); the resistor values themselves are
+ * not in any source read so far. Not yet checked against a multimeter.
+ */
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+
+&adc {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@7 {
+		reg = <7>;
+		zephyr,gain = "ADC_GAIN_1_6";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+		zephyr,input-positive = <NRF_SAADC_AIN7>;
+		zephyr,resolution = <12>;
+	};
+};
+
+/ {
+	vbatt: vbatt {
+		compatible = "voltage-divider";
+		io-channels = <&adc 7>;
+		output-ohms = <1000000>;
+		full-ohms = <2000000>;
+		power-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+		power-on-sample-delay-us = <1000>;
+	};
+
+	aliases {
+		battery-voltage = &vbatt;
+	};
+};

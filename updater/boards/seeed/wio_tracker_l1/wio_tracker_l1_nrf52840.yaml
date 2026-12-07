@@ -1,0 +1,15 @@
+identifier: wio_tracker_l1/nrf52840
+name: Seeed Wio Tracker L1
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 256
+flash: 1024
+supported:
+  - adc
+  - ble
+  - gpio
+  - spi
+  - usb_device
+vendor: seeed

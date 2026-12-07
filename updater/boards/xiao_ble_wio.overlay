@@ -1,0 +1,10 @@
+/*
+ * XIAO nRF52840 + Wio-SX1262 (`xiao_ble/nrf52840/wio`). Everything this
+ * firmware configures on a XIAO nRF52840 applies unchanged — the radio is
+ * described by the variant's own board devicetree
+ * (boards/seeed/xiao_ble_wio/), not here.
+ *
+ * Its own file only because board overlays are matched by exact target: a
+ * variant inherits neither the base's .overlay nor its .conf.
+ */
+#include "xiao_ble.overlay"

@@ -91,6 +91,10 @@ export const NORDIC_SECTIONS = [
 export const TRANSPORT = {
   BLE: "ble-legacy-dfu",
   WIFI: "wifi-elegantota",
+  /* GFSK DFU over the updater's own SX1262 (jbrazio/gdfu). Same legacy
+   * nrfutil .zip as Bluetooth, so a file name never implies it: which of the
+   * two a .zip goes out over is decided by which kind of target was found. */
+  GDFU: "gdfu",
 };
 
 /*
@@ -105,7 +109,7 @@ export const TRANSPORT = {
  * build ever shipped has had BLE, so that is the assumption — it produces a
  * warning on an ESP32 image rather than a false green.
  */
-export const TRANSPORT_BIT = { [TRANSPORT.BLE]: 1, [TRANSPORT.WIFI]: 2 };
+export const TRANSPORT_BIT = { [TRANSPORT.BLE]: 1, [TRANSPORT.WIFI]: 2, [TRANSPORT.GDFU]: 4 };
 
 export function transportsFromMask(mask) {
   if (mask === null || mask === undefined) return [TRANSPORT.BLE];

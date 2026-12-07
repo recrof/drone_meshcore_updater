@@ -1,0 +1,195 @@
+/*
+ * Seeed Wio Tracker L1 (Pro) — nRF52840 + SX1262 + P25Q16H.
+ *
+ * Ported from ZephCore's board (MIT) and cut down to what the updater drives.
+ * The partition table is NOT here: like every board in this repo, it comes
+ * from updater/nrf52840_partitions.dtsi via the app overlay, so MCUboot and
+ * the application read one table.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/dts-v1/;
+#include <nordic/nrf52840_qiaa.dtsi>
+/* Adafruit/Seeed UF2 bootloader with S140 7.3.0: application at 0x27000,
+ * the same table as the XIAO. INFO_UF2.TXT on the board says so. */
+#include <nordic/nrf52840_partition_uf2_sdv7.dtsi>
+#include <zephyr/dt-bindings/lora/sx126x.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "wio_tracker_l1_nrf52840-pinctrl.dtsi"
+
+/ {
+	model = "Seeed Wio Tracker L1";
+	compatible = "seeed,wio-tracker-l1";
+
+	chosen {
+		zephyr,code-partition = &code_partition;
+		zephyr,display = &oled;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		user_led: led_0 {
+			gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
+			label = "User LED";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		user_button: button_0 {
+			gpios = <&gpio0 8 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+			label = "User Button";
+		};
+
+		/* The five-way joystick, pins from ZephCore's board, which
+		 * drives this same hardware. All active low with pull-ups. */
+		joy_up: button_1 {
+			gpios = <&gpio1 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_UP>;
+			label = "Joystick Up";
+		};
+		joy_down: button_2 {
+			gpios = <&gpio0 12 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_DOWN>;
+			label = "Joystick Down";
+		};
+		joy_left: button_3 {
+			gpios = <&gpio0 11 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_LEFT>;
+			label = "Joystick Left";
+		};
+		joy_right: button_4 {
+			gpios = <&gpio1 3 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_RIGHT>;
+			label = "Joystick Right";
+		};
+		joy_press: button_5 {
+			gpios = <&gpio1 5 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_ENTER>;
+			label = "Joystick Press";
+		};
+	};
+
+	aliases {
+		led0 = &user_led;
+		sw0 = &user_button;
+		lora0 = &lora;
+		watchdog0 = &wdt0;
+	};
+};
+
+&reg1 {
+	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+};
+
+&uicr {
+	nfct-pins-as-gpios;
+};
+
+&gpiote {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/* The 1.3" SH1106 OLED, alone on I2C0 (the Grove port is I2C1).
+ *
+ * zephyr,concat-buf-size is not optional: the driver writes a page as one
+ * control byte plus 128 data bytes, and the nRF TWIM concatenates them into
+ * this buffer. ZephCore found that without it the panel ACKs its init
+ * sequence and then never shows anything. Panel geometry is upstream's. */
+&i2c0 {
+	compatible = "nordic,nrf-twim";
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	zephyr,concat-buf-size = <256>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-1 = <&i2c0_sleep>;
+	pinctrl-names = "default", "sleep";
+
+	oled: sh1106@3d {
+		compatible = "sinowealth,sh1106";
+		reg = <0x3d>;
+		width = <128>;
+		height = <64>;
+		segment-offset = <2>;
+		page-offset = <0>;
+		display-offset = <0>;
+		multiplex-ratio = <63>;
+		segment-remap;
+		com-invdir;
+		prechargep = <0x22>;
+	};
+};
+
+&spi2 {
+	compatible = "nordic,nrf-spim";
+	status = "okay";
+	cs-gpios = <&gpio1 14 GPIO_ACTIVE_LOW>;
+	pinctrl-0 = <&spi2_default>;
+	pinctrl-1 = <&spi2_sleep>;
+	pinctrl-names = "default", "sleep";
+
+	lora: lora@0 {
+		compatible = "semtech,sx1262";
+		reg = <0>;
+		reset-gpios = <&gpio1 7 GPIO_ACTIVE_LOW>;
+		busy-gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;
+		dio1-gpios = <&gpio0 7 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+		/* RXEN on P1.08; DIO2 switches the TX path. */
+		rx-enable-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+		dio2-tx-enable;
+		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
+		tcxo-power-startup-delay-ms = <5>;
+		spi-max-frequency = <8000000>;
+		rx-boosted;
+	};
+};
+
+/*
+ * P25Q16H, 2 MB. Single-bit at 16 MHz, as ZephCore and the Arduino core run
+ * it — the same part as the XIAO's, but the quad lanes on this board have not
+ * been checked against a schematic, and a wrong quad setting is a mount that
+ * fails rather than a slow one.
+ */
+&qspi {
+	status = "okay";
+	pinctrl-0 = <&qspi_default>;
+	pinctrl-1 = <&qspi_sleep>;
+	pinctrl-names = "default", "sleep";
+
+	p25q16h: p25q16h@0 {
+		compatible = "nordic,qspi-nor";
+		reg = <0>;
+		writeoc = "pp";
+		readoc = "fastread";
+		sck-frequency = <16000000>;
+		jedec-id = [85 60 15];
+		sfdp-bfp = [
+			e5 20 f1 ff  ff ff ff 01  44 eb 08 6b  08 3b 04 bb
+			ee ff ff ff  ff ff 00 ff  ff ff 00 ff  0c 20 0f 52
+			10 d8 00 ff
+		];
+		size = <16777216>;	/* bits: 2 MB */
+		has-dpd;
+		t-enter-dpd = <3000>;
+		t-exit-dpd = <50000>;
+	};
+};
+
+zephyr_udc0: &usbd {
+	compatible = "nordic,nrf-usbd";
+	status = "okay";
+};
+
+#include <../boards/common/usb/cdc_acm_serial.dtsi>

@@ -212,6 +212,9 @@ static int ble_find(struct dfu_target *out, const struct app_config *cfg,
 		return rc;
 	}
 	snprintf(out->name, sizeof(out->name), "%s", out->ble.name);
+	/* The renderer's form, which is the one ble_find() parses back above
+	 * (Trap 10 — through pin_addr_split, not bt_addr_le_from_str alone). */
+	bt_addr_le_to_str(&out->ble.addr, out->pin, sizeof(out->pin));
 	return 0;
 }
 
@@ -414,4 +417,5 @@ const struct dfu_transport dfu_transport_ble = {
 	.verify = ble_verify,
 	.abort = ble_abort,
 	.release = ble_release,
+	/* No arm/disarm: the BLE radio is the one everything else shares. */
 };

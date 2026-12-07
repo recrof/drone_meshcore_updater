@@ -27,6 +27,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
 const prj       = read("updater/prj.conf");
+const appKconfig = read("updater/Kconfig");
+const cmake     = read("updater/CMakeLists.txt");
 const pairingC  = read("updater/src/ble_pairing.c");
 const pairingH  = read("updater/src/ble_pairing.h");
 const configH   = read("updater/src/config.h");
@@ -61,8 +63,22 @@ const t = (name, cond, extra = "") => {
 /* A Kconfig line in prj.conf is a request, not a fact — but its *absence* is
  * decisive, and that is the half worth testing here. ble_pairing.c carries a
  * BUILD_ASSERT for the other half. */
-t("prj.conf enables CONFIG_BT_SMP",
-  /^CONFIG_BT_SMP=y$/m.test(prj));
+/* BT_SMP moved from prj.conf to a `select` under CONFIG_APP_BLE_DFU, which
+ * the GDFU boards leave off. Both halves matter: the select is what turns it
+ * on where pairing is compiled, and an assignment in prj.conf would force it
+ * — and its crypto — back onto every board. */
+const bleDfu = (appKconfig.match(/^config APP_BLE_DFU\n([\s\S]*?)(?=^config |^if |^endif|(?![\s\S]))/m) || [])[1] || "";
+t("CONFIG_APP_BLE_DFU selects BT_SMP",
+  /^\s*select BT_SMP$/m.test(bleDfu));
+t("...and prj.conf does not force it on every board",
+  !/^CONFIG_BT_SMP=y$/m.test(prj));
+t("ble_pairing.c is compiled only with CONFIG_APP_BLE_DFU",
+  /if\(CONFIG_APP_BLE_DFU\)[\s\S]*?src\/ble_pairing\.c[\s\S]*?endif\(\)/.test(cmake)
+  && !/^\s*src\/ble_pairing\.c$/m.test(cmake.split("if(CONFIG_APP_BLE_DFU)")[0]));
+/* Without the stubs every caller needs an #ifdef; with the wrong stub a PIN
+ * submitted to a GDFU board reads as "you were too slow" (-EALREADY). */
+t("ble_pairing.h stubs the API when it is off, submit answering -ENOTSUP",
+  /#ifdef CONFIG_APP_BLE_DFU[\s\S]*#else[\s\S]*ble_pairing_submit[\s\S]*return -ENOTSUP;[\s\S]*#endif/.test(pairingH));
 
 /* Legacy pairing, and the reason it has to be spelled out: BT_SMP_SC_PAIR_ONLY
  * is `default y` upstream, so it arrives with BT_SMP and silently refuses every

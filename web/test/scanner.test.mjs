@@ -139,6 +139,13 @@ t("survey.h declares both kinds",
   /SURVEY_BLE\s*=\s*1/.test(survH) && /SURVEY_WIFI\s*=\s*2/.test(survH));
 t("the client agrees on the kind numbers",
   SURVEY_KIND.BLE === 1 && SURVEY_KIND.WIFI === 2);
+/* Read out of the header rather than written down: a renumber here is a
+ * GDFU tab that silently scans Bluetooth. */
+{
+  const m = /SURVEY_GDFU\s*=\s*(\d+)/.exec(survH);
+  t("survey.h's SURVEY_GDFU matches the client's",
+    m && Number(m[1]) === SURVEY_KIND.GDFU, m?.[1]);
+}
 t("the flag bits agree",
   /SURVEY_F_DFU\s+BIT\(0\)/.test(survH) && SURVEY_FLAG.DFU === 1 &&
   /SURVEY_F_SECURE\s+BIT\(1\)/.test(survH) && SURVEY_FLAG.SECURE === 2 &&
@@ -520,15 +527,20 @@ for (const [what, re] of [
  * interchangeable: Legacy DFU takes a packaged .zip, ElegantOTA a bare .bin,
  * and the device refuses the other one before the first byte. Offering a .zip
  * next to an access point would move a refusal past the point of commitment. */
-t("candidates are filtered by the visible tab's transport",
-  /transportForName\(e\.name\) === tabTransport\.value/.test(dialog));
-t("and the tab's transport is BLE or WiFi, not a constant",
-  /isBle\.value \? TRANSPORT\.BLE : TRANSPORT\.WIFI/.test(dialog));
+t("candidates are filtered by the visible tab's payload",
+  /transportForName\(e\.name\) === tabPayload\.value/.test(dialog));
+t("and the tab's transport follows the tab, not a constant",
+  /isBle\.value \? TRANSPORT\.BLE : isGdfu\.value \? TRANSPORT\.GDFU : TRANSPORT\.WIFI/.test(dialog));
+/* GDFU carries Bluetooth's legacy .zip, so its tab offers the same files.
+ * A tab offering "files whose name implies GDFU" would offer nothing ever:
+ * no extension implies it, and none should. */
+t("the GDFU tab offers .zip files",
+  /isGdfu\.value \? TRANSPORT\.BLE : tabTransport\.value/.test(dialog));
 
 /* The BSSID has to be on screen for the button beside it to mean anything:
  * two repeaters in OTA mode raise the same SSID, so the rows are otherwise
  * the same string twice. */
-t("the WiFi tab shows the BSSID", /isBle \? "Address" : "BSSID"/.test(dialog));
+t("the WiFi tab shows the BSSID", /isBle \? "Address" : isGdfu \? "Target ID" : "BSSID"/.test(dialog));
 
 /* --- the pinned address actually round-trips ---------------------------
  *
@@ -781,7 +793,8 @@ async function renderWith(over) {
     closeScanner() {}, togglePick() {}, pick() {}, setScanKind() {},
     setScanAuto() {}, refreshScan() {}, scanAuto: true,
     fmtSize: (n) => `${n} B`, RSSI_BANDS, SURVEY_KIND,
-    isBle: true, hasWifi: true, scanKind: SURVEY_KIND.BLE,
+    isBle: true, isGdfu: false, hasWifi: true, hasGdfu: false,
+    scanKind: SURVEY_KIND.BLE,
     candidates: [{ name: "fw.zip", full: "/lfs1/fw.zip", size: 100, info: null }],
     rows: [],
     flashBlocked: () => "", tabSupported: true,
@@ -897,6 +910,40 @@ const bleRows = [
   });
   t("the WiFi picker asks for a .bin",
     !html.includes("Upload a .zip first"), "");
+}
+
+{
+  /* The GDFU tab: a bootloader beacon heard on the SX1262. */
+  const gdfuRows = [{
+    id: "gdfu:1A2B3C4D", name: "xiao_nrf52840_ble", label: "xiao_nrf52840_ble",
+    rssi: -72, best: -70, n: 3, ch: 6, fl: 1, dfu: true, secure: false,
+    match: false, interesting: true,
+    band: "good", bandLabel: "Good", bandIcon: "signal_cellular_alt_2_bar",
+  }];
+  const { html, warnings, err } = await renderWith({
+    rows: gdfuRows, isBle: false, isGdfu: true, hasWifi: false, hasGdfu: true,
+    scanKind: SURVEY_KIND.GDFU, picking: "gdfu:1A2B3C4D",
+  });
+  t("the GDFU tab compiles and mounts", !err, err?.message ?? "");
+  t("no Vue warnings on the GDFU tab", warnings.length === 0, warnings[0] ?? "");
+  t("a GDFU tab is offered where the device has the radio",
+    /role="tab"[^>]*>[\s\S]*?GDFU/.test(html));
+  t("the target ID is shown", html.includes("gdfu:1A2B3C4D"));
+  t("the column says Target ID", html.includes("Target ID"));
+  /* ch carries the board id on this tab, not a channel. */
+  t("no WiFi channel on a GDFU row", !html.includes("ch 6"));
+  t("no targets-only filter: every row is a target",
+    !html.includes("scan-filter"));
+  t("the GDFU tab explains its own signal", html.includes("gdfu_profile"));
+  /* Picking is open on this row, so its button reads Cancel. */
+  t("a GDFU target offers a flash button", html.includes("Cancel"));
+  t("and its picker offers the .zip", html.includes("fw.zip"));
+}
+
+{
+  const { html } = await renderWith({ rows: bleRows, hasGdfu: false });
+  t("no GDFU tab where the device has no GDFU radio",
+    !/role="tab"[^>]*>[\s\S]{0,400}?GDFU/.test(html));
 }
 
 {

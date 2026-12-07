@@ -215,8 +215,16 @@ const okCase = runnerCode.slice(runnerCode.indexOf("case DFU_OK:"), runnerCode.i
 t("DFU_OK on a SoftDevice/bootloader package in auto mode continues the run",
   /auto_mode && !chained_from_bl[\s\S]{0,200}?FW_TYPE_SOFTDEVICE \| FW_TYPE_BOOTLOADER[\s\S]{0,900}?continue;/.test(okCase),
   okCase.slice(0, 300));
+/* The pin is the transport's own, carried on the target — a Bluetooth
+ * address or a GDFU target ID — so the runner no longer renders an address
+ * itself. Both halves are held: the runner copies target.pin, and the BLE
+ * find is what writes the address into it. Losing the second would chain to
+ * an empty pin, i.e. to whichever bootloader answered first. */
 t("...pinned to the address the package was delivered to",
-  /bt_addr_le_to_str\(&target\.ble\.addr/.test(okCase) && /chained_from_bl \? chain_pin : s_pin/.test(runnerCode));
+  /snprintf\(chain_pin, sizeof\(chain_pin\), "%s", target\.pin\)/.test(okCase) &&
+  /chained_from_bl \? chain_pin : s_pin/.test(runnerCode));
+t("...and the BLE find is what puts the address in target.pin",
+  /bt_addr_le_to_str\([^;]*out->pin/.test(transport));
 t("...without consuming a retry",
   !/attempt\+\+/.test(okCase));
 t("...and closing the bundle so the mapping is resolved again",

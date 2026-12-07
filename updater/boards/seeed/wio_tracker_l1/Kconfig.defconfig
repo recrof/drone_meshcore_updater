@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+
+if BOARD_WIO_TRACKER_L1
+
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+endif # BOARD_WIO_TRACKER_L1

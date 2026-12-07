@@ -1,0 +1,105 @@
+# Application Kconfig for the Drone MeshCore Updater.
+#
+# The transports, and the UI. Everything else this firmware switches is a
+# stock Zephyr/NCS option set in prj.conf or a board fragment.
+
+mainmenu "Drone MeshCore Updater"
+
+# Defaults for symbols that only exist with CONFIG_APP_BLE_DFU. Here rather
+# than in prj.conf because an assignment there to a symbol whose dependencies
+# are off is a Kconfig warning on every GDFU board, and a warning everyone
+# expects is one nobody reads. Before the `source` so they take precedence.
+
+# 244 B payloads need an ATT MTU of 247, which this app already negotiates.
+# A target that only does MTU 23 negotiates itself back down to 20 B.
+config NORDIC_LEGACY_DFU_MAX_PACKET_SIZE
+	int
+	default 244
+
+choice STD_CPP
+	default STD_CPP17
+endchoice
+
+# The display UI brings its own 6x8 font (src/ui_font.c). CFB's defaults are
+# 10x16 and up — four rows on a 64-pixel panel — and cost ~10 KB.
+config CHARACTER_FRAMEBUFFER_USE_DEFAULT_FONTS
+	default n if APP_UI
+
+source "Kconfig.zephyr"
+
+config APP_GDFU
+	bool "GDFU transport: Nordic DFU over a GFSK SX1262 link"
+	default y
+	depends on DT_HAS_SEMTECH_SX1262_ENABLED
+	select SPI
+	select GPIO
+	help
+	  Flash targets running jbrazio's GDFU bootloader over the board's own
+	  SX1262, in GFSK mode, instead of over Bluetooth.
+
+	  Keyed on the *devicetree*, not on a board list: a board that declares
+	  a `semtech,sx1262` node gets it, and nothing else can, because there is
+	  no radio to drive. That is what limits it to the boards that carry a
+	  LoRa radio (RAK4631, RAK3401 + RAK13302, Wio Tracker L1 Pro, XIAO
+	  nRF52840 + Wio-SX1262) without a table anyone has to keep in step.
+
+	  Zephyr's own LoRa driver stays off (CONFIG_LORA is not set): it speaks
+	  LoRa only, and GDFU is GFSK. src/sx1262_gfsk.c drives the chip
+	  directly, from the same devicetree node.
+
+config APP_BLE_DFU
+	bool "Legacy DFU over Bluetooth to nRF5 targets"
+	default y if !APP_GDFU
+	select BT_CENTRAL
+	select BT_GATT_CLIENT
+	select BT_SMP
+	select NORDIC_LEGACY_DFU
+	help
+	  The original transport: connect to a MeshCore node over Bluetooth and
+	  stream it a Nordic Legacy DFU package, with the buttonless trigger,
+	  the MAC+1 rescan and pairing for targets that demand a PIN.
+
+	  **Off by default on every board with a LoRa radio** (CONFIG_APP_GDFU).
+	  Those are GDFU updaters by intent — a XIAO or a RAK4631 without the
+	  radio does Bluetooth DFU — and the client is the largest thing in the
+	  image: the C++ runtime, the DFU module, the central role, the GATT
+	  client and BT_SMP with its crypto come to ~81 KB on the nRF52840,
+	  measured on the Wio Tracker L1. That is what pays for a display UI.
+
+	  What stays without it: the browser's SMP link (uploads, config, logs,
+	  starting a run), the Bluetooth survey (as a radio check — `fsxCaps()`
+	  reports no BLE transport, so the client disables its flash buttons
+	  with a reason), and GDFU. Set it =y in a board fragment to have both.
+
+	  The symbols it selects are deliberately NOT set in prj.conf: an
+	  assignment there would force them on for every board and the ~81 KB
+	  would never leave.
+
+# Through a variable: a literal comma would split the macro's argument.
+DT_CHOSEN_APP_DISPLAY := zephyr,display
+
+config APP_UI
+	bool "On-device UI: a monochrome display and a joystick"
+	default y if APP_GDFU && $(dt_chosen_enabled,$(DT_CHOSEN_APP_DISPLAY))
+	select DISPLAY
+	select CHARACTER_FRAMEBUFFER
+	select INPUT
+	help
+	  Scan for GDFU targets, choose a file, flash it and watch it go, with
+	  no phone. Keyed on the devicetree's `zephyr,display` like
+	  CONFIG_APP_GDFU is keyed on its radio, and only offered with GDFU
+	  because that is the only target list it knows how to show.
+
+	  Text only, a 6x8 font: 21 columns by 8 rows on a 128x64 panel.
+
+if APP_UI
+
+config APP_UI_BLANK_S
+	int "Seconds of joystick inactivity before the display blanks"
+	default 120
+	help
+	  An OLED keeps the same pixels lit for as long as a screen stays up,
+	  and the target list does. 0 never blanks. A run in progress keeps it
+	  awake; any key wakes it without acting.
+
+endif

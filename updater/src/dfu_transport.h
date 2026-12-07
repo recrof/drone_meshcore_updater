@@ -59,6 +59,8 @@ extern "C" {
  * that lands here: "<node name> (Seeed SenseCAP MeshTracker X1)". A BLE
  * advertised name is at most BLE_SCANNER_NAME_MAX and fits easily. */
 #define DFU_TARGET_NAME_MAX 64
+/* "AA:BB:CC:DD:EE:FF (random)", "gdfu:1A2B3C4D", a BSSID — with slack. */
+#define DFU_TARGET_PIN_MAX  40
 
 struct dfu_transport;
 
@@ -70,9 +72,20 @@ struct dfu_target {
 	 * parentheses — "MyRepeater (Heltec V3)". */
 	char name[DFU_TARGET_NAME_MAX];
 
+	/* How to ask for this exact peer again, in the transport's own pin
+	 * format — what a scanner row would have passed. The runner uses it to
+	 * come back to a target it has just left in DFU mode (a bootloader
+	 * package, see dfu_runner.c) without knowing what an address is. */
+	char pin[DFU_TARGET_PIN_MAX];
+
 	union {
 		struct ble_scanner_target ble;
 		/* wifi goes here with the ESP32 driver */
+		struct {
+			uint32_t target_id;
+			uint8_t  board_id;
+			int8_t   rssi;
+		} gdfu;
 	};
 };
 
@@ -190,11 +203,30 @@ struct dfu_transport {
 	/* Tear down whatever find() and run() left open. Always called, on
 	 * every path out, including failures. */
 	void (*release)(struct dfu_target *t);
+
+	/* Optional: a transport whose radio can listen *in the background*,
+	 * alongside the others, for the whole of a search. arm() is called once
+	 * before the runner starts alternating transports and disarm() once
+	 * after, whatever the outcome.
+	 *
+	 * A transport that sets these is telling the runner its find() only has
+	 * to look at what it already heard, so the runner gives it a short slice
+	 * (SCAN_SLICE_BG_MS) instead of an equal share. That is what keeps a
+	 * second radio from halving Bluetooth's search time: GDFU's SX1262 is a
+	 * separate chip and has no reason to wait its turn.
+	 *
+	 * NULL for both on a transport that shares its radio with the others or
+	 * can only look while it is being asked — BLE and WiFi. */
+	int  (*arm)(const struct app_config *cfg);
+	void (*disarm)(void);
 };
 
 extern const struct dfu_transport dfu_transport_ble;
 #ifdef CONFIG_WIFI
 extern const struct dfu_transport dfu_transport_wifi_elegantota;
+#endif
+#ifdef CONFIG_APP_GDFU
+extern const struct dfu_transport dfu_transport_gdfu;
 #endif
 
 /* The transports compiled into this build, in scan order. */

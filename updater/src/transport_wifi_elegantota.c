@@ -910,6 +910,11 @@ static int wifi_find(struct dfu_target *out, const struct app_config *cfg,
 		return -ETIMEDOUT;
 	}
 	LOG_INF("target: %s", out->name);
+	/* Only a pinned run knows which access point it joined, and only the
+	 * runner's bootloader chain reads this — which a raw .bin never takes. */
+	if (pin != NULL && pin[0] != '\0') {
+		snprintf(out->pin, sizeof(out->pin), "%s", pin);
+	}
 	return 0;
 }
 

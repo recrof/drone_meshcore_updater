@@ -97,6 +97,7 @@ uint32_t firmware_transports(void)
 		if (!list[i] || !list[i]->name) continue;
 		if (!strcmp(list[i]->name, "ble-legacy-dfu")) mask |= FW_TRANSPORT_BLE;
 		else if (!strcmp(list[i]->name, "wifi-elegantota")) mask |= FW_TRANSPORT_WIFI;
+		else if (!strcmp(list[i]->name, "gdfu")) mask |= FW_TRANSPORT_GDFU;
 	}
 	return mask;
 }

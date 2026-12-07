@@ -29,18 +29,15 @@ target_sources(app PRIVATE
   src/battery_curve.c
   src/battery_status.c
   src/ble_scanner.c
-  src/ble_pairing.c
   src/survey.c
   src/pin_addr.c
   src/firmware_zip.c
   src/firmware_inspect.c
   src/md5.c
   src/firmware_map.c
-  src/dfu_client.cpp
   src/dfu_runner.c
   src/dfu_status.c
   src/dfu_transport.c
-  src/transport_ble.c
   src/ble_tx_power.c
 )
 
@@ -55,9 +52,40 @@ endif()
 
 target_include_directories(app PRIVATE src)
 
+# Legacy DFU over Bluetooth. Off on the LoRa boards (see APP_BLE_DFU in
+# updater/Kconfig); ble_pairing.h supplies inline stubs there, so nothing
+# else needs an #ifdef.
+if(CONFIG_APP_BLE_DFU)
+  target_sources(app PRIVATE
+    src/ble_pairing.c
+    src/dfu_client.cpp
+    src/transport_ble.c
+  )
+endif()
+
+# The display and joystick UI (APP_UI in updater/Kconfig).
+if(CONFIG_APP_UI)
+  target_sources(app PRIVATE
+    src/ui.c
+    src/ui_font.c
+  )
+endif()
+
 # The ElegantOTA transport, and the only file here that is not board-neutral.
 # No nRF part has WiFi, so gating on the Kconfig rather than on a board name
 # means a future WiFi-capable board picks it up without an edit here.
+if(CONFIG_APP_GDFU)
+  # Boards with an SX1262 only — CONFIG_APP_GDFU is keyed on the devicetree
+  # (see updater/Kconfig). gdfu_frame.c carries no Zephyr headers so the host
+  # test can compile it as it is.
+  target_sources(app PRIVATE
+    src/gdfu_frame.c
+    src/sx1262_gfsk.c
+    src/gdfu.c
+    src/transport_gdfu.c
+  )
+endif()
+
 if(CONFIG_WIFI)
   target_sources(app PRIVATE
     src/transport_wifi_elegantota.c

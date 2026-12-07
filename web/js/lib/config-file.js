@@ -535,6 +535,38 @@ export const CONFIG_SCHEMA = [
   },
 
   {
+    key: "gdfu_profile",
+    label: "gdfu_profile",
+    title: "GDFU frequency",
+    type: "select",
+    def: 2,
+    options: [
+      { value: 1, label: "1 — 433.175 MHz" },
+      { value: 2, label: "2 — 864.100 MHz" },
+      { value: 3, label: "3 — 915.000 MHz" },
+    ],
+    desc: `Which frequency the GDFU radio listens and transmits on. A GDFU bootloader
+           is built for one profile and never hears another, so a mismatch looks
+           exactly like "no target found" — set it to what the targets were built
+           with. Ignored on a board without an SX1262.`,
+  },
+
+  {
+    key: "gdfu_tx_power",
+    label: "gdfu_tx_power",
+    title: "GDFU transmit power",
+    type: "int",
+    def: 10,
+    min: 10,
+    max: 22,
+    unit: "dBm",
+    desc: `The SX1262's own output, before any external amplifier. Also sent to the
+           target once it accepts the transfer, which is the only way to raise its
+           side of the link. 10 is the protocol's default; going higher is a
+           regulatory decision for your band, not a speed setting.`,
+  },
+
+  {
     section: "Retry behaviour",
     key: "retries",
     label: "retries",

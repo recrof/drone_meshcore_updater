@@ -1,0 +1,59 @@
+/*
+ * Seeed XIAO nRF52840 with the Wio-SX1262 module (the "XIAO nRF52840 &
+ * Wio-SX1262 kit"). Upstream's XIAO BLE, plus the radio.
+ *
+ * Pins are the kit's, as ZephCore and MeshCore drive them:
+ *
+ *   SPI2  SCK P1.13 (D8)  MISO P1.14 (D9)  MOSI P1.15 (D10)  NSS P0.04 (D4)
+ *   NRESET P0.28 (D2)   BUSY P0.29 (D3)   DIO1 P0.03 (D1)
+ *   RXEN   P0.05 (D5) — high to receive; DIO2 switches the TX path
+ *   TCXO   1.8 V on DIO3
+ *
+ * **D4/D5 are the XIAO's I2C pins**, and upstream enables i2c1 on them. With
+ * the module fitted they are the radio's chip select and RX switch, so i2c1
+ * is switched off here: two drivers on one pin is not an error anything
+ * reports, it is a radio that never answers.
+ */
+
+/dts-v1/;
+/* Upstream's XIAO description. A board *extension* directory is not on the
+ * devicetree include path — only the base board's own directory is, and only
+ * when building the base — so it is reached through $ZEPHYR_BASE/dts, which
+ * always is: the same `<../boards/...>` form upstream boards use for the
+ * shared CDC ACM fragment. Everything it includes in turn resolves relative
+ * to *its* directory. */
+#include <../boards/seeed/xiao_ble/xiao_ble_common.dtsi>
+#include <zephyr/dt-bindings/lora/sx126x.h>
+
+/ {
+	model = "Seeed XIAO nRF52840 + Wio-SX1262";
+	compatible = "seeed,xiao-ble", "seeed,xiao-ble-wio";
+
+	aliases {
+		lora0 = &lora;
+	};
+};
+
+&i2c1 {
+	status = "disabled";
+};
+
+&spi2 {
+	compatible = "nordic,nrf-spim";
+	status = "okay";
+	cs-gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
+
+	lora: lora@0 {
+		compatible = "semtech,sx1262";
+		reg = <0>;
+		spi-max-frequency = <8000000>;
+		reset-gpios = <&gpio0 28 GPIO_ACTIVE_LOW>;
+		busy-gpios = <&gpio0 29 GPIO_ACTIVE_HIGH>;
+		dio1-gpios = <&gpio0 3 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+		rx-enable-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+		dio2-tx-enable;
+		dio3-tcxo-voltage = <SX126X_DIO3_TCXO_1V8>;
+		tcxo-power-startup-delay-ms = <5>;
+		rx-boosted;
+	};
+};

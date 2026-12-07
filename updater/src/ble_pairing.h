@@ -36,6 +36,7 @@
  * waiting for a hurried afternoon, so the two names never meet.
  */
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +47,8 @@ extern "C" {
 
 /* Highest passkey the Bluetooth spec allows: six decimal digits. */
 #define BLE_PASSKEY_MAX 999999u
+
+#ifdef CONFIG_APP_BLE_DFU
 
 /* Register the auth callbacks. Call once, after bt_enable(). */
 int ble_pairing_init(void);
@@ -104,6 +107,28 @@ bool ble_pairing_awaiting(char *addr, size_t len);
  * string is not one to six digits.
  */
 int ble_pairing_submit(const char *passkey);
+
+#else /* !CONFIG_APP_BLE_DFU */
+
+/* No Bluetooth DFU, so no peer to pair with: nothing is ever asked, the
+ * verdict is always "nothing happened", and a PIN submitted from the client
+ * is answered -ENOTSUP rather than -EALREADY — "this device cannot" is not
+ * "you were too slow". Inline, so callers carry no #ifdef. */
+static inline int ble_pairing_init(void) { return 0; }
+static inline void ble_pairing_set_passkey(const char *passkey) { (void)passkey; }
+static inline int ble_pairing_verdict(void) { return 0; }
+static inline bool ble_pairing_awaiting(char *addr, size_t len)
+{
+	(void)addr; (void)len;
+	return false;
+}
+static inline int ble_pairing_submit(const char *passkey)
+{
+	(void)passkey;
+	return -ENOTSUP;
+}
+
+#endif /* CONFIG_APP_BLE_DFU */
 
 #ifdef __cplusplus
 }
