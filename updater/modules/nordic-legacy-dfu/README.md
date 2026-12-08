@@ -1,228 +1,234 @@
 # Nordic Legacy DFU client for Zephyr
 
-A C++ implementation of Nordic's **Legacy DFU** protocol (nRF5 SDK 4.3 – 11)
-for Zephyr, ported directly from the Android DFU Library in this repository.
+A C++ client for Nordic's **Legacy DFU** protocol (nRF5 SDK 4.3–11), ported
+from the Android DFU Library. It sends the same op-code sequence as the
+Android library. It also uses the same fallback chain and the same failure
+handling. The [deviations](#deviations-from-the-android-library) are listed
+below.
 
-The goal is behavioural equivalence with the nRF Connect / DFU app: the same
-op-code sequence, the same fallback chain, the same flow control, and the same
-failure handling. Where the Java could not be followed literally, the
-difference is listed under [Deviations](#deviations-from-the-java) — there are
-five, and all of them are transport-level.
-
-Secure DFU and the SDK 12+ buttonless services are **not** implemented. Legacy
-buttonless (the `[0x01, 0x04]` jump on the legacy control point) **is**.
-
-## Scope
-
-Protocol only. Scanning, connecting and reconnecting stay with the
-application — pass in a connected `bt_conn`. In the Java library those live in
-`DfuBaseService` because it also owns bonding and the bootloader scan; neither
-belongs in a Zephyr library, and both are things a specific product wants to
-control.
-
-## Source mapping
-
-| This module | Android DFU Library |
-| --- | --- |
-| `LegacyDfuClient::run()` | `LegacyDfuImpl.performDfu()` |
-| `Session::open()` | `DfuServiceProvider.getServiceImpl()`, legacy subset |
-| `Session::jump_to_bootloader()` | `LegacyButtonlessDfuImpl.performDfu()` |
-| `Session::start_dfu()` | the Start DFU try/catch chain in `performDfu()` |
-| `Session::upload_firmware()` | `BaseCustomDfuImpl.uploadFirmwareImage()` + its GATT callbacks |
-| `Session::write_op_code()` | `BaseDfuImpl.writeOpCode()` |
-| `Session::read_notification_response()` | `BaseDfuImpl.readNotificationResponse()` + `LegacyDfuImpl.getStatusCode()` |
-| `internal::GattLink` | `BaseDfuImpl`'s lock, flags and `BluetoothGattCallback` |
-| `Result` / `remote_status_str()` | `DfuBaseService.ERROR_*` / `LegacyDfuError` |
+- **Implemented:** Legacy DFU, and the Legacy buttonless jump (`[01 04]` on
+  the legacy control point).
+- **Not implemented:** Secure DFU, the SDK 12+ buttonless services, and ZIP
+  or Intel HEX parsing.
+- **Your application handles** scanning, connecting and reconnecting. Pass
+  in a connected `bt_conn`.
 
 ## Using it
 
 ```cpp
 #include "nordic_dfu/legacy_dfu.hpp"
-
 using namespace nordic::dfu;
 
 MemoryStream image(fw_bytes, fw_len);
-MemoryStream init_packet(dat_bytes, dat_len);   // the .dat from the ZIP
+MemoryStream init_packet(dat_bytes, dat_len);   // the .dat from the package
 
 Firmware firmware;
 firmware.type        = IMAGE_APPLICATION;
 firmware.image       = &image;
 firmware.init_packet = &init_packet;
 
-Parameters params;                              // defaults mirror DfuServiceInitiator
+Parameters params;            // defaults mirror Android's DfuServiceInitiator
 LegacyDfuClient client;
-
 Report report = client.run(conn, firmware, params);
 ```
 
-`run()` blocks for the whole transfer. Call it from your own thread or a
-workqueue — never from the Bluetooth RX thread or from a GATT callback.
+- `run()` blocks for the whole transfer. Call it from your own thread, never
+  from the Bluetooth RX thread or a GATT callback.
+- `abort()` from another thread ends the run with `Result::Aborted`.
+- `detect()` discovers the service and reports the peer's mode
+  (`ApplicationButtonless`, `Bootloader` or `Unsupported`) without starting
+  a transfer. `run()` does the same itself.
+- `set_observer()` reports state changes and progress.
 
-### Driving the result
+### What to do with the result
 
-A complete update can take more than one connection, exactly as it does on
-Android, where `DfuBaseService` restarts itself. The caller reconnects and
-calls `run()` again:
+A complete update can take more than one connection. After some results you
+must reconnect and call `run()` again:
 
-| `Result` | What to do |
-| --- | --- |
-| `Success` | Done. The target rebooted into the new image. |
-| `JumpedToBootloader` | The peer was an application. Rescan and reconnect to the bootloader, then `run()` again. Check `Report::address_may_change`: an SDK 6.1 target advertises at *address + 1*. |
-| `ApplicationPending` | The SoftDevice/Bootloader went over, but the target refused to take the application in the same connection. Reconnect and `run()` again with `IMAGE_APPLICATION` alone. |
-| `RestartRequired` | The target reported `INVALID STATE` — an earlier upload was interrupted. A Reset was sent; reconnect and `run()` again. |
-| anything else | Terminal for this attempt. `Report::remote` holds the target's status byte when the result is `RemoteError`. |
+| `Result` | what to do |
+|---|---|
+| `Success` | Done. The target is rebooting into the new image. |
+| `JumpedToBootloader` | The peer was an application and is now rebooting into its bootloader. Rescan, reconnect and call `run()` again. If `Report::address_may_change` is set, look for the bootloader at address + 1. SDK 6.1 targets do this. |
+| `ApplicationPending` | The SoftDevice/bootloader part was delivered, but the target would not take the application in the same connection. Reconnect and call `run()` with `IMAGE_APPLICATION` only. |
+| `RestartRequired` | The target reported `INVALID STATE` because an earlier upload was interrupted. A Reset was sent. Reconnect and call `run()` again. |
+| anything else | This attempt failed. For `RemoteError`, `Report::remote` holds the target's status byte. |
 
 ### Firmware sources
 
-`Stream` is the byte source. `MemoryStream` covers RAM and memory-mapped
-flash; implement the interface yourself for a filesystem or an external chip.
-`ConcatStream` presents a SoftDevice and a Bootloader as the one contiguous
-image the protocol expects, with the sizes announced separately:
+- `Stream` is the byte source.
+  - `MemoryStream` covers RAM and memory-mapped flash.
+  - For a file or an external chip, implement `Stream` yourself. The updater
+    reads straight from a ZIP on LittleFS this way.
+- `ConcatStream` presents a SoftDevice and a bootloader as one image. Give
+  their sizes separately:
 
 ```cpp
 ConcatStream combined(&softdevice, &bootloader);
-
-Firmware firmware;
-firmware.type            = IMAGE_SOFT_DEVICE_BOOTLOADER | IMAGE_APPLICATION;
-firmware.image           = &combined;
-firmware.softdevice_size = softdevice.size();
-firmware.bootloader_size = bootloader.size();
+firmware.type             = IMAGE_SOFT_DEVICE_BOOTLOADER | IMAGE_APPLICATION;
+firmware.image            = &combined;
+firmware.softdevice_size  = softdevice.size();
+firmware.bootloader_size  = bootloader.size();
 firmware.application_size = 0;
 ```
 
-There is no ZIP or Intel-HEX parsing here — `ArchiveInputStream` and
-`HexInputStream` have no place on a target that may not have a filesystem.
-Unpack the distribution ZIP wherever it makes sense for your product and hand
-the client the `.bin` and `.dat` contents.
+## The protocol
 
-## The protocol, as implemented
+The Control Point is `0x1531`, the Packet characteristic `0x1532` and DFU
+Version `0x1534`.
 
 ```
-                    Control Point (0x1531)          Packet (0x1532)
-  discover + read DFU Version (0x1534)
-  exchange MTU, enable notifications
+                    Control Point                 Packet
+  discover, read DFU Version, exchange MTU, enable notifications
 
-  version == 1, or version == 0 with >3 services:
-      [01 04]  ────────────────────────────►      (target reboots)
+  version 1, or version 0 with more than 3 services (an application):
+      [01 04] ─────────────────────────►          (target reboots)
 
-  otherwise, bootloader mode:
-      [01 <type>] ─────────────────────────►
-                                                   sd/bl/app sizes, 3× u32le ──►
-      ◄──────────────────────── [10 01 <status>]
-      [02 00] ─────────────────────────────►
-                                                   init packet, MTU-sized ──►
-      [02 01] ─────────────────────────────►
-      ◄──────────────────────── [10 02 <status>]
-      [08 <prn u16le>] ────────────────────►      (no response)
-      [03] ────────────────────────────────►
-                                                   firmware, MTU-sized ──►
-      ◄──────────────────────── [11 <received u32le>]   every <prn> packets
-      ◄──────────────────────── [10 03 <status>]
-      [04] ────────────────────────────────►
-      ◄──────────────────────── [10 04 <status>]
-      [05] ────────────────────────────────►      (target reboots)
+  otherwise (bootloader):
+      [01 <type>] ─────────────────────►
+                                                  sd/bl/app sizes, 3 × u32le ──►
+      ◄────────────────────── [10 01 <status>]
+      [02 00] ─────────────────────────►
+                                                  init packet ──►
+      [02 01] ─────────────────────────►
+      ◄────────────────────── [10 02 <status>]
+      [08 <prn u16le>] ────────────────►          (no response)
+      [03] ────────────────────────────►
+                                                  firmware, MTU-sized ──►
+      ◄────────────────────── [11 <received u32le>]   every <prn> packets
+      ◄────────────────────── [10 03 <status>]
+      [04] ────────────────────────────►          validate
+      ◄────────────────────── [10 04 <status>]
+      [05] ────────────────────────────►          activate and reset
 ```
 
-### Flow control
+### Flow control, and why there is no resume
 
-One packet write is outstanding at a time. The next is written only once the
-host reports the previous one as sent — unless a Packet Receipt Notification
-is due, in which case the client waits for that instead. This is exactly what
-Android does by writing the next packet from `onCharacteristicWrite`, and it
-is what stops a fast central from overrunning the target.
+- One packet write is outstanding at a time. The next one goes when the host
+  reports the previous one sent, or when a due receipt arrives.
+- "Sent" means the controller took the buffer, not that the peer received
+  it. With Data Length Extension, several packets can leave in one
+  connection event.
+- A receipt is checked **before** end-of-image, so a last packet that lands
+  on a receipt boundary is acknowledged before the upload counts as
+  complete. The Java does the same.
+- **There is no retransmit or resume.** Data packets carry no offset, so a
+  gap mid-burst looks the same as a gap at the end. Resuming from the
+  receipt's byte count writes good data after bad.
+  - A lost packet shows up as `OPERATION FAILED` or a validation failure.
+  - The fix is to resend the whole image, with slower pacing.
 
-The receipt-due check happens **before** the end-of-image check, so a final
-packet that lands on a receipt boundary is acknowledged before the upload is
-considered complete. The Java does the same, in that order.
+### Pacing
 
-The client does **not** compare the receipt's byte count against what it sent,
-and does not retransmit. Neither does the Java: Legacy DFU has no per-packet
-acknowledgement, so a gap in the middle of a burst is indistinguishable from a
-gap at the end, and "resuming" from the reported offset writes good data past
-already-corrupt flash. A loss shows up as `OPERATION FAILED` from
-`Receive Firmware Image` or as a validation failure, and the fix is to restart
-the whole image with a lower `packets_before_notification`.
+Legacy bootloaders erase a 4 KB page lazily, on the first write into it.
+They buffer arrivals in an **8-slot ring** during the ~85–100 ms erase. A
+fast Zephyr central overruns that ring, which Android's slower stack never
+did. These `Parameters` fields control pacing; all default to 0 (off), as in
+the Java:
 
-## Deviations from the Java
+| field | effect |
+|---|---|
+| `packet_interval_us` | minimum gap between Packet writes |
+| `erase_page_size` | the target's page size (4096 on nRF51/52). When set, the client pauses after the packet that enters a new page, instead of pacing every packet as if it were that one |
+| `erase_pause_us` | how long that pause is; it should cover the erase (~100000 on nRF52) |
+| `erase_inflight_packets` | packets sent into the erase before pausing. Use 2–3 at most; 6 fails, because the ring is not empty when the next erase starts |
 
-1. **Exceptions.** Zephyr builds with `-fno-exceptions`, so each step returns a
-   `Failure` and the driver short-circuits on the first one. Same control flow,
-   no `throw`.
-2. **`-ENOMEM` on a packet write.** Android's stack queues the write and never
-   refuses; Zephyr returns `-ENOMEM` when no TX buffer is free. The client
-   retries (`CONFIG_NORDIC_LEGACY_DFU_TX_RETRY_COUNT` times, 5 ms apart) rather
-   than failing the transfer.
-3. **MTU.** `bt_gatt_exchange_mtu()` offers `CONFIG_BT_L2CAP_TX_MTU`; there is
-   no per-request MTU as with Android's `requestMtu(int)`. `Parameters::mtu` is
-   therefore only a switch for whether to do the exchange at all. Payload per
-   packet is `min(ATT_MTU - 3, CONFIG_NORDIC_LEGACY_DFU_MAX_PACKET_SIZE)`.
-4. **Timeouts.** The Java blocks indefinitely on every response, relying on the
-   user to cancel. `Parameters::operation_timeout_ms` defaults to `0`, which is
-   the same behaviour; set it if a headless device should fail rather than
-   hang. GATT-level operations (discovery, subscribe, read, single write
-   completion) do use `CONFIG_NORDIC_LEGACY_DFU_GATT_TIMEOUT_MS`.
-5. **Reset on a file error.** The Java sends `Reset` on a remote error, an
-   invalid response and an abort, but lets a file-read failure fall through to
-   `DfuBaseService` without one — the next attempt then gets `INVALID STATE`
-   and recovers through `resetAndRestart`. This client sends `Reset` in that
-   case too, reaching the same end state one connection earlier.
-6. **Image size when the application bit is dropped.** When a target answers
-   `NOT SUPPORTED` to a combined (SD/BL)+App update, `LegacyDfuImpl` calls
-   `ArchiveInputStream.setContentType()` — which stops the stream yielding the
-   application — but never updates `mImageSizeInBytes` to match. The Java then
-   keeps reading past the end of its own stream, `writePacket()` is handed
-   `size == -1` and returns without writing or notifying, and the upload stalls
-   until the link drops. This client truncates the image to
-   `softdevice_size + bootloader_size` at that point, which is what the Java
-   meant to do.
+- Measured on a RAK4631, page-aware pacing gives ~23 KB/s, against ~12 KB/s
+  for uniform pacing.
+- The values the updater ships, per SoC, are in `updater/src/dfu_tuning.h`.
 
-Everything else — the order of operations, the `NOT_SUPPORTED` fallback chain,
-the DFU v.1 downgrade, the PRN clamp for pre-SDK-7 bootloaders, the
-`INVALID STATE` reset, the version-5 init packet requirement, the `Reset`
-before terminating, and not disconnecting after `Activate and Reset` — follows
-the Java.
+The other `Parameters`:
+
+| field | default | notes |
+|---|---|---|
+| `packets_before_notification` | 12 | PRN interval, 0 = off. Forced on and clamped to 10 for pre-SDK-7 bootloaders, as Android does. A receipt is sent when the target buffers a packet, so PRN is not flow control |
+| `mtu` | 517 | 0 skips the exchange. Payload is `min(ATT_MTU - 3, CONFIG_NORDIC_LEGACY_DFU_MAX_PACKET_SIZE)` |
+| `assume_dfu_mode` | false | Android's `setForceDfu()` |
+| `operation_timeout_ms` | 0 | 0 waits forever, as the Java does. Set it on a headless device |
+
+## Deviations from the Android library
+
+1. **No exceptions.** Zephyr builds with `-fno-exceptions`, so each step
+   returns a `Failure` and the driver stops at the first one. The control
+   flow is the same.
+2. **`-ENOMEM` on a packet write is retried.** Zephyr refuses a write when no
+   TX buffer is free; Android never does. The client retries
+   `CONFIG_NORDIC_LEGACY_DFU_TX_RETRY_COUNT` times, `..._DELAY_MS` apart.
+3. **MTU.** `bt_gatt_exchange_mtu()` offers `CONFIG_BT_L2CAP_TX_MTU`; you
+   cannot ask for a specific value. `Parameters::mtu` only switches the
+   exchange on or off.
+4. **Timeouts.** GATT operations (discovery, subscribe, read, a single write)
+   time out after `CONFIG_NORDIC_LEGACY_DFU_GATT_TIMEOUT_MS`. Protocol
+   responses wait forever unless `operation_timeout_ms` is set.
+5. **Reset on a file error.** The Java sends no Reset when reading the file
+   fails; its next attempt then gets `INVALID STATE` and recovers. This
+   client sends the Reset at once and reaches the same state one connection
+   sooner.
+6. **Image size when the application is dropped.** If a target refuses a
+   combined (SD/BL)+App update, the Java stops yielding the application but
+   never shrinks its image size, so the upload stalls until the link drops.
+   This client truncates the image to `softdevice_size + bootloader_size`.
+
+Everything else follows the Java:
+
+- the order of operations;
+- the `NOT SUPPORTED` fallback chain;
+- the DFU v1 downgrade;
+- the PRN clamp;
+- the `INVALID STATE` reset;
+- the version-5 init packet requirement;
+- the Reset before terminating;
+- not disconnecting after Activate.
+
+## Rules for changing it
+
+- **Every structure handed to the Bluetooth host must outlive the
+  connection,** by up to ATT's 30 s timeout. This covers the subscribe,
+  discover, read, write and MTU params. They live in `GattLink`, which has
+  **static storage** (`Session::link_`). Never put them in a stack frame, and
+  never `memset` params the host may still hold. Both mistakes crashed the
+  updater with `pc=0` in `BT RX WQ` (Traps 17 and 17b in the updater's
+  notes).
+- **Subscribe with `BT_GATT_SUBSCRIBE_FLAG_VOLATILE`.** Without it, once the
+  peer is bonded Zephyr keeps the subscription after disconnect, and the next
+  subscribe fails with `-EBUSY` until reboot (Trap 18).
+- `web/test/dfu-loop.test.mjs` (repo root) checks both rules.
 
 ## Configuration
 
-| Kconfig | Default | |
-| --- | --- | --- |
-| `NORDIC_LEGACY_DFU` | `n` | Enable the client. Needs `BT_CENTRAL` and `BT_GATT_CLIENT`. |
-| `NORDIC_LEGACY_DFU_MAX_PACKET_SIZE` | `20` | Upper bound on the Packet write payload, and the size of the client's static buffer. 20 matches every legacy bootloader: DFU before SDK 14.1 only supports an ATT MTU of 23. |
-| `NORDIC_LEGACY_DFU_GATT_TIMEOUT_MS` | `15000` | Discovery, subscribe, read, single write completion. |
-| `NORDIC_LEGACY_DFU_TX_RETRY_COUNT` | `200` | Retries when no TX buffer is available. |
-| `NORDIC_LEGACY_DFU_TX_RETRY_DELAY_MS` | `5` | Delay between those retries. |
-| `NORDIC_LEGACY_DFU_LOG_LEVEL` | `INF` | Log module `nordic_dfu`. |
-
-`Parameters` carries the per-run settings that `DfuServiceInitiator` carries on
-Android: `packets_before_notification` (12, as
-`DfuServiceInitiator.DEFAULT_PRN_VALUE`), `mtu`, `assume_dfu_mode`
-(`setForceDfu()`), `operation_timeout_ms` and `reset_timeout_ms`.
+| Kconfig | default | |
+|---|---|---|
+| `NORDIC_LEGACY_DFU` | n | Enable the client. Needs `BT_CENTRAL` and `BT_GATT_CLIENT` |
+| `NORDIC_LEGACY_DFU_MAX_PACKET_SIZE` | 20 | Upper bound on a Packet write, and the size of the static buffer. 20 suits every legacy bootloader (MTU 23 before SDK 14.1). The updater raises it to 244 |
+| `NORDIC_LEGACY_DFU_GATT_TIMEOUT_MS` | 15000 | GATT operation timeout |
+| `NORDIC_LEGACY_DFU_TX_RETRY_COUNT` | 200 | retries when no TX buffer is free |
+| `NORDIC_LEGACY_DFU_TX_RETRY_DELAY_MS` | 5 | delay between those retries |
+| `NORDIC_LEGACY_DFU_LOG_LEVEL` | INF | log module `nordic_dfu` |
 
 ## Building
 
-This lives in the workspace at `updater/modules/nordic-legacy-dfu/` and is
-already wired into `updater/CMakeLists.txt`:
+In the updater:
 
-```cmake
-list(APPEND ZEPHYR_EXTRA_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/modules/nordic-legacy-dfu)
+- The updater adds this module in `updater/CMakeLists.txt`:
+
+  ```cmake
+  list(APPEND ZEPHYR_EXTRA_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/modules/nordic-legacy-dfu)
+  ```
+
+- `CONFIG_APP_BLE_DFU` selects the module. It is off on the LoRa (GDFU)
+  boards.
+- The app's `project()` needs `CXX` in `LANGUAGES`.
+
+The sample in `samples/legacy_dfu` builds on its own:
+
 ```
-
-`updater/prj.conf` turns it on with `CONFIG_NORDIC_LEGACY_DFU=y` and sets
-`CONFIG_NORDIC_LEGACY_DFU_MAX_PACKET_SIZE=244` to match the ATT MTU 247 the
-app already negotiates. Note that the app's `project()` needs `CXX` in its
-`LANGUAGES` list.
-
-The sample builds on its own against any workspace:
-
-```
-west build -b <board> modules/nordic-legacy-dfu/samples/legacy_dfu -- \
+west build -b <board> updater/modules/nordic-legacy-dfu/samples/legacy_dfu -- \
     -DZEPHYR_EXTRA_MODULES=$PWD/updater/modules/nordic-legacy-dfu
 ```
 
-The sample scans for a peer advertising the Legacy DFU service, connects, and
-runs the client, handling all four continuation results. It needs
-`CONFIG_CPP=y`; C++17 is used but nothing beyond C++11 is required of the
-library itself, and no exceptions, RTTI, heap or standard library.
+It scans for a peer advertising the Legacy DFU service, connects, and
+handles all four continuation results.
 
-Compiled size on Cortex-M4, `-Os`: about 9 KB of text, 29 bytes of BSS, plus
-`NORDIC_LEGACY_DFU_MAX_PACKET_SIZE` bytes of stack for the session buffer.
+- **Language:** C++11 or later. The library needs no exceptions, RTTI, heap
+  or standard library.
+- **Size:** about 9 KB of text on Cortex-M4 at `-Os`.
+- **Stack:** `MAX_PACKET_SIZE` bytes for the session buffer.
