@@ -49,8 +49,8 @@
  *
  * That is precisely the mixed-generation failure the cache-only note below
  * describes, and it arrived through the one door nothing was watching. */
-const CACHE = "drone-meshcore-updater-v24";
-const SHELL_DIGEST = "e584e9c77af9f494";
+const CACHE = "drone-meshcore-updater-v25";
+const SHELL_DIGEST = "c91224888ab8dc7c";
 
 /*
  * The release firmware staged by CI at firmware/. Kept in its own cache,

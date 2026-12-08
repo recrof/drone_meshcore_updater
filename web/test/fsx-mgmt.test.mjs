@@ -16,7 +16,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, join } from "node:path";
-import { FSX_ID, GRP } from "../js/lib/smp-client.js";
+import { FSX_ID, GRP, APP_ID, GDFU_APP_ID, foreignAppReason }
+  from "../js/lib/smp-client.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const header = readFileSync(join(ROOT, "updater/src/fsx_mgmt.h"), "utf8");
@@ -118,6 +119,71 @@ if (peruser === null) {
  * after a seventh was added. */
 t("the registration log line derives the command count",
   /ARRAY_SIZE\(fsx_handlers\)/.test(source));
+
+/* --- app identity: each client refuses the other project's devices -------
+ *
+ * GDFU Updater (the fork) uses the same SMP service, the same board names and
+ * this same command group, with other transports. CAPS carries `app`; this
+ * client drops a device whose `app` is another project's, and keeps accepting
+ * its own older firmware, which has no `app`. */
+const appDefine = header.match(/#define\s+FSX_MGMT_APP_ID\s+"([^"]+)"/)?.[1];
+t("firmware declares FSX_MGMT_APP_ID", !!appDefine);
+t("FSX_MGMT_APP_ID matches the client's APP_ID", appDefine === APP_ID,
+  `${appDefine} vs ${APP_ID}`);
+t("the IDs of the two projects differ", APP_ID !== GDFU_APP_ID);
+{
+  const caps = source.match(/static int fsx_caps\([\s\S]*?\n}/)?.[0] ?? "";
+  t("CAPS puts \"app\" = FSX_MGMT_APP_ID",
+    /zcbor_tstr_put_lit\(zse, "app"\)\s*&&\s*zcbor_tstr_put_lit\(zse, FSX_MGMT_APP_ID\)/.test(caps));
+}
+t("own device accepted", foreignAppReason({ app: APP_ID, transports: 1 }) === null);
+t("own older firmware (CAPS without app) accepted", foreignAppReason({ transports: 1 }) === null);
+t("own oldest firmware (no CAPS) accepted", foreignAppReason(null) === null);
+t("a GDFU Updater device is refused, with where to go",
+  /GDFU Updater/.test(foreignAppReason({ app: GDFU_APP_ID, transports: 4 }) ?? "") &&
+  /GDFU_updater/.test(foreignAppReason({ app: GDFU_APP_ID, transports: 4 }) ?? ""));
+t("an unknown app is refused",
+  typeof foreignAppReason({ app: "something-else" }) === "string");
+
+/* The real connect(), with the radio stubbed: a refused device must be
+ * disconnected and never marked connected, and nothing after the check (board
+ * query, file listing) may run against it. */
+{
+  const storeMod = await import("../js/store.js");
+  const { smp } = storeMod;
+  const run = async (caps) => {
+    const calls = [];
+    smp.connect = async () => { calls.push("connect"); return "Wio Tracker L1 Updater"; };
+    smp.fsxCaps = async () => {
+      calls.push("caps");
+      if (caps === null) throw new Error("no such command");
+      return caps;
+    };
+    smp.disconnect = () => { calls.push("disconnect"); };
+    smp.osBoard = async () => { calls.push("osBoard"); return "wio_tracker_l1/nrf52840"; };
+    smp.startBatteryStatus = async () => true;
+    smp.fsxList = async () => { calls.push("list"); return { entries: [] }; };
+    smp.fsxStatvfs = async () => ({});
+    await storeMod.connect();
+    const was = storeMod.connected.value;
+    storeMod.connected.value = false;   /* reset for the next case */
+    return { calls, connected: was };
+  };
+  const fork = await run({ app: GDFU_APP_ID, transports: 4 });
+  t("connect() to a GDFU Updater device disconnects it",
+    fork.calls.includes("disconnect"), fork.calls.join(","));
+  t("...is never marked connected", fork.connected === false);
+  t("...and asks it nothing further",
+    !fork.calls.includes("osBoard") && !fork.calls.includes("list"), fork.calls.join(","));
+  const old = await run(null);
+  t("connect() to own firmware without CAPS connects",
+    old.connected === true && !old.calls.includes("disconnect"), old.calls.join(","));
+  const own = await run({ app: APP_ID, transports: 1 });
+  t("connect() to own current firmware connects",
+    own.connected === true && !own.calls.includes("disconnect"), own.calls.join(","));
+  const logs = storeMod.logLines.map((l) => l.msg).join("\n");
+  t("the refusal reaches the status log", /refused .*GDFU Updater/.test(logs));
+}
 
 console.log(bad === 0 ? "\nall fsx-mgmt tests passed" : `\n${bad} FAILED`);
 process.exit(bad === 0 ? 0 : 1);

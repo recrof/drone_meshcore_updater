@@ -7,7 +7,7 @@
  */
 
 import { reactive, ref, computed, watch } from "./vue.js";
-import { SmpClient, SURVEY_KIND } from "./lib/smp-client.js";
+import { SmpClient, SURVEY_KIND, foreignAppReason } from "./lib/smp-client.js";
 import {
   registerServiceWorker, applyUpdate,
   watchInstall, promptInstall, runningInstalled,
@@ -292,6 +292,21 @@ export async function connect() {
     log("scanning…");
     const name = await smp.connect();
     deviceName.value = name;
+
+    /* Which app is this? Asked before anything else is shown, so a GDFU
+     * Updater device (same service, same board names, other transports) is
+     * dropped before a single control acts on it. See APP_ID. Firmware
+     * without CAPS is this project's, from before the command existed. */
+    let caps = null;
+    try { caps = await smp.fsxCaps(); } catch { caps = null; }
+    const foreign = foreignAppReason(caps);
+    if (foreign) {
+      log(`refused ${name}: ${foreign}`, "err");
+      deviceName.value = "";
+      smp.disconnect();
+      return;
+    }
+
     connected.value = true;
     deviceBoard.value = await smp.osBoard();
     log(`connected to ${name}${deviceBoard.value ? ` (${deviceBoard.value})` : ""}`, "ok");
@@ -302,11 +317,10 @@ export async function connect() {
     /* What can this build actually flash? Asked rather than inferred from
      * the board, so the client keeps no copy of the firmware's transport
      * table. Older firmware has no such command; that is not an error. */
-    try {
-      const caps = await smp.fsxCaps();
+    if (caps) {
       deviceTransports.value = transportsFromMask(caps.transports);
       log(`updater transports: ${deviceTransports.value.join(", ")}`);
-    } catch {
+    } else {
       log("this firmware does not report its transports — assuming Bluetooth only");
       deviceTransports.value = null;
     }

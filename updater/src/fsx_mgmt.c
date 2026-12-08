@@ -406,7 +406,9 @@ static int fsx_caps(struct smp_streamer *ctxt)
 {
 	zcbor_state_t *zse = ctxt->writer->zs;
 
-	bool ok = zcbor_tstr_put_lit(zse, "transports")
+	bool ok = zcbor_tstr_put_lit(zse, "app")
+	       && zcbor_tstr_put_lit(zse, FSX_MGMT_APP_ID)
+	       && zcbor_tstr_put_lit(zse, "transports")
 	       && zcbor_uint32_put(zse, firmware_transports());
 	return ok ? MGMT_ERR_EOK : MGMT_ERR_EMSGSIZE;
 }

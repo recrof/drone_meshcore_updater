@@ -52,6 +52,11 @@
 
 #define FSX_MGMT_GROUP_ID MGMT_GROUP_ID_PERUSER
 
+/* Which application answers this group; the `app` field of CAPS. Held to
+ * APP_ID in web/js/lib/smp-client.js by fsx-mgmt.test.mjs. Never change it:
+ * deployed clients refuse a device whose ID is not theirs. */
+#define FSX_MGMT_APP_ID "drone-meshcore-updater"
+
 enum fsx_mgmt_cmd {
 	FSX_MGMT_ID_LIST        = 0,
 	FSX_MGMT_ID_MKDIR       = 1,
@@ -122,13 +127,19 @@ enum fsx_mgmt_cmd {
 	 */
 	FSX_MGMT_ID_INSPECT     = 7,
 
-	/* READ {} — what this build can do.
+	/* READ {} — what this build is and can do.
 	 *
-	 *   rsp: { "transports":uint }   bitmask of enum fw_transport_id
+	 *   rsp: { "app":tstr, "transports":uint }
 	 *
-	 * Exists so the client does not keep its own copy of the transport
-	 * table. It had one, kept honest by a test; asking removes the copy
-	 * instead of testing it, and a copy that cannot exist cannot drift.
+	 * `app` is FSX_MGMT_APP_ID: which application this is. GDFU Updater
+	 * (recrof/GDFU_updater), a fork of this project, shares the SMP
+	 * service, the board names and this command group but not the
+	 * transports, and each web client refuses the other's devices by this
+	 * field. Builds of this project before the field existed answer without
+	 * it, which the client reads as this project.
+	 *
+	 * `transports` is a bitmask of enum fw_transport_id. It exists so the
+	 * client does not keep its own copy of the transport table.
 	 */
 	FSX_MGMT_ID_CAPS        = 8,
 

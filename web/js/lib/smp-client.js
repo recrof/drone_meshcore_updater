@@ -181,6 +181,32 @@ export function rssiBand(dbm) {
 export const TRANSPORT_BIT = { BLE: 1, WIFI: 2, GDFU: 4 };
 
 /* enum fw_kind, same file. Numerically stable: these cross the wire. */
+/* Which application a device runs: the `app` field of fsxCaps(). Must equal
+ * FSX_MGMT_APP_ID in updater/src/fsx_mgmt.h (fsx-mgmt.test.mjs).
+ *
+ * GDFU Updater, a fork of this project, finds devices by the same SMP
+ * service and its boards carry the same names, but its firmware flashes
+ * targets over GDFU only. Connecting to one would offer controls that send
+ * commands it does not have, so each client refuses the other's devices.
+ * This project's builds from before the field answer CAPS without `app`
+ * (or have no CAPS), and are accepted: the fork never shipped without it. */
+export const APP_ID = "drone-meshcore-updater";
+export const GDFU_APP_ID = "gdfu-updater";
+export const GDFU_URL = "https://recrof.github.io/GDFU_updater/";
+
+/* null when `caps` (fsxCaps()'s answer, or null if the command failed) is
+ * this app's device; otherwise the reason to refuse it, for the status log. */
+export function foreignAppReason(caps) {
+  const app = caps?.app;
+  if (app === undefined || app === APP_ID) return null;
+  if (app === GDFU_APP_ID) {
+    return `this device runs GDFU Updater firmware. Use ${GDFU_URL} for it, ` +
+           "or put Drone MeshCore Updater on it with Flash updater (USB).";
+  }
+  return `this device runs firmware that calls itself "${app}", not ` +
+         "Drone MeshCore Updater.";
+}
+
 export const FW_KIND = {
   UNKNOWN: 0, NORDIC_ZIP: 1, NCS_ZIP: 2, ESP_APP: 3, ESP_MERGED: 4,
 };
