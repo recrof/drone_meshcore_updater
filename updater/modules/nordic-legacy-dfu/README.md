@@ -214,8 +214,8 @@ In the updater:
   list(APPEND ZEPHYR_EXTRA_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/modules/nordic-legacy-dfu)
   ```
 
-- `CONFIG_APP_BLE_DFU` selects the module. It is off on the LoRa (GDFU)
-  boards.
+- `prj.conf` enables it with `CONFIG_NORDIC_LEGACY_DFU=y`, along with
+  `CONFIG_CPP`.
 - The app's `project()` needs `CXX` in `LANGUAGES`.
 
 The sample in `samples/legacy_dfu` builds on its own:

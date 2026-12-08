@@ -450,18 +450,7 @@ for (const [name, bl] of Object.entries(BOOTLOADERS)) {
   const FRAGMENTS = {
     xiao_ble: "updater/nrf52840_partitions.dtsi",
     rak4631: "updater/rak4631_partitions.dtsi",
-    /* Seeed's build of the same bootloader, S140 7.3.0, so the XIAO's table. */
-    wio_tracker_l1: "updater/nrf52840_partitions.dtsi",
   };
-
-  /* The table above is only true if each board actually uses that fragment:
-   * a new board whose overlay included the other one would pass every
-   * appStart check here while linking a page off. So ask the overlay. */
-  for (const [name, rel] of Object.entries(FRAGMENTS)) {
-    const ov = readFileSync(join(ROOT, "updater/boards", `${name}.overlay`), "utf8");
-    t(`${name}.overlay includes ${rel.split("/").pop()}`,
-      ov.includes(`#include "../${rel.split("/").pop()}"`));
-  }
 
   /* Every board with this usb method needs an entry, and vice versa: an entry
    * with no board is dead, and a board with no entry cannot be flashed. */

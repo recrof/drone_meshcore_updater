@@ -5,7 +5,7 @@ repeater on a roof, a mast or a hilltop.
 
 The updater is a small board that stores firmware files. Carry it into radio
 range of the target, by drone or on foot, and it flashes the target over
-Bluetooth, WiFi or sub-GHz radio. You do not need a laptop in the field:
+Bluetooth or WiFi. You do not need a laptop in the field:
 manage it from a phone, or set it to flash on its own when it powers up.
 
 This is a community project, not an official MeshCore one.
@@ -14,9 +14,13 @@ This is a community project, not an official MeshCore one.
 
 | target | how | updater boards that can do it |
 |---|---|---|
-| nRF52 MeshCore nodes (RAK4631, XIAO nRF52840, …) | Nordic Legacy DFU over **Bluetooth** | XIAO nRF54LM20A, XIAO nRF52840, XIAO MG24, XIAO ESP32-S3, XIAO ESP32-C5 |
+| nRF52 MeshCore nodes (RAK4631, XIAO nRF52840, …) | Nordic Legacy DFU over **Bluetooth** | XIAO nRF54LM20A, XIAO nRF52840, RAK4631, XIAO MG24, XIAO ESP32-S3, XIAO ESP32-C5 |
 | ESP32 MeshCore repeaters | ElegantOTA over **WiFi**, after `start ota` on the target | XIAO ESP32-S3 |
-| nRF52 nodes running the [GDFU bootloader](https://github.com/jbrazio/gdfu) | Nordic Legacy DFU over **sub-GHz GFSK** (LoRa radio) | RAK4631, XIAO nRF52840 + Wio-SX1262, Wio Tracker L1 |
+
+Targets running the [GDFU bootloader](https://github.com/jbrazio/gdfu), updated
+over sub-GHz radio, are the job of
+[GDFU Updater](https://github.com/recrof/GDFU_updater), a separate project
+built from this one. The two web clients refuse each other's devices.
 
 The target has to be in its bootloader, or able to reach it. On MeshCore,
 the `start ota` command does this. A Bluetooth target that is still running
@@ -31,16 +35,7 @@ its application is switched to its bootloader automatically.
 | Seeed XIAO MG24 | BLE | 4 MB | proven |
 | Seeed XIAO ESP32-S3 | BLE, WiFi | ~4 MB | proven on both radios |
 | Seeed XIAO ESP32-C5 | BLE (WiFi not yet working) | internal flash | proven on BLE |
-| RAK4631 + RAK15001 flash module | sub-GHz (GDFU) | 2 MB | GDFU not yet tried on this board |
-| Seeed XIAO nRF52840 + Wio-SX1262 | sub-GHz (GDFU) | 2 MB | not yet tried on hardware |
-| Seeed Wio Tracker L1 / L1 Pro | sub-GHz (GDFU), plus screen and joystick | 2 MB | proven |
-
-- **The LoRa boards do not do Bluetooth DFU.** Bluetooth stays on so you can
-  manage them from the web client.
-- **The Wio Tracker L1 works without a phone:**
-  1. Pick a target with the joystick.
-  2. Pick a file.
-  3. Confirm, and watch the progress on the screen.
+| RAK4631 + RAK15001 flash module | BLE | 2 MB | proven |
 
 ## Quick start
 
@@ -64,8 +59,7 @@ You need this once, and again whenever you update the updater over USB.
    | board | what to do |
    |---|---|
    | XIAO nRF54LM20A, XIAO MG24 | Press **Connect probe** and pick the probe. Nothing to press on the board. |
-   | XIAO nRF52840 (with or without Wio), RAK4631 | Double-tap **RESET** (the LED pulses), then pick the serial port. |
-   | Wio Tracker L1 | Double-tap **RESET** and drop `merged.uf2` from the release onto the drive that appears. The browser's serial flasher has not been tried on this board yet. |
+   | XIAO nRF52840, RAK4631 | Double-tap **RESET** (the LED pulses), then pick the serial port. |
    | XIAO ESP32-S3, ESP32-C5 | Pick the serial port. If the board does not respond, hold **BOOT**, tap **RESET**, release **BOOT**, and try again. |
 
 4. Press **Flash newest**. This:
@@ -93,9 +87,9 @@ Everything from here on is over Bluetooth, so the updater only needs power
 (see [Power](#power)).
 
 1. Press **Connect** and pick the updater. It advertises as, for example,
-   `Xiao nRF52 Updater` or `Wio Tracker L1 Updater`.
+   `Xiao nRF52 Updater`.
 2. **Upload** the firmware you will flash to targets:
-   - a Nordic DFU `.zip` for Bluetooth or GDFU targets;
+   - a Nordic DFU `.zip` for nRF52 targets;
    - an application `.bin` for ESP32 targets.
 
    Files are checked before upload. The client refuses:
@@ -121,8 +115,6 @@ Everything from here on is over Bluetooth, so the updater only needs power
 - **Unattended:** set `auto_flash=1` in Config, and the updater starts
   searching as soon as it has power, with no phone in range. This is the
   setting for a drone flight. It needs `ble_firmware_mapping`.
-- **Wio Tracker L1:** you can also do all of this from its own screen and
-  joystick.
 
 During a run, a banner shows:
 
@@ -182,7 +174,7 @@ battery pads.
 - **LiPo cell:** not included. Solder it to the pads and **check the
   polarity**; the pads have no reverse protection.
   - The web client shows the battery level on the XIAO nRF54LM20A, the XIAO
-    nRF52840, the RAK4631 and the Wio Tracker L1.
+    nRF52840 and the RAK4631.
   - `fast_charge=1` raises the XIAO nRF52840's charge current from 50 to
     100 mA.
 
@@ -202,13 +194,12 @@ Keys worth knowing before a flight:
 | key | default | what it does |
 |---|---|---|
 | `auto_flash` | 0 | Start a search on power-up, with no client. Needs `ble_firmware_mapping`. |
-| `ble_firmware_mapping` | empty | Rules from target name to file, e.g. `RAK:rak4631*.zip \| XIAO:xiao_*.zip`. The first rule whose name part occurs in the target's name is used; `*` and `?` work in the file part, and if several files match, the last in alphabetical order wins (`rak_v2.zip` over `rak_v1.zip`). The extension picks the radio: `.zip` for Bluetooth/GDFU, `.bin` for WiFi. |
+| `ble_firmware_mapping` | empty | Rules from target name to file, e.g. `RAK:rak4631*.zip \| XIAO:xiao_*.zip`. The first rule whose name part occurs in the target's name is used; `*` and `?` work in the file part, and if several files match, the last in alphabetical order wins (`rak_v2.zip` over `rak_v1.zip`). The extension picks the radio: `.zip` for Bluetooth, `.bin` for WiFi. |
 | `ble_name` | `OTA\|DFU` | Name fragments that identify a target when no file is pinned to one. |
 | `ble_pin` | empty | The PIN for Bluetooth targets that require pairing. If it is empty, the client asks when needed. |
 | `retries`, `scan_timeout` | 5, 0 | Attempts per run, and seconds to search (0 searches until stopped). |
 | `ext_antenna` | 0 | Use the external antenna connector, on boards that have a switch. It is worth ~6 dB on the XIAO MG24, but worse than the on-board antenna with nothing plugged in. |
 | `ble_tx_power`, `wifi_tx_power` | 8, 20 dBm | Transmit power. Each radio rounds to a level it supports; the boot log shows the level actually set. |
-| `gdfu_profile`, `gdfu_tx_power` | 2, 10 dBm | GDFU frequency profile (1–3) and power (10–22 dBm), on LoRa boards. The target is told to use the same power. |
 
 Timing keys (`pkt_gap_ms`, `erase_pause_ms`, `prn`, …) default to values
 measured for each chip. Change them only to diagnose a failing transfer.
@@ -247,7 +238,7 @@ west blobs fetch hal_silabs           # only for the MG24
 ```bash
 ./build.sh boards            # list board short names
 ./build.sh                   # default board: XIAO nRF54LM20A
-./build.sh nrf52             # one board: nrf54 nrf52 rak4631 nrf52wio wiol1 mg24 esp32s3 esp32c5
+./build.sh nrf52             # one board: nrf54 nrf52 rak4631 mg24 esp32s3 esp32c5
 ./build.sh all               # every board, continuing past failures
 ./build.sh nrf52 -p          # pristine build
 ./build.sh mg24 flash        # flash, however that board flashes
@@ -354,12 +345,12 @@ build.sh                  build/flash wrapper
   version.
 - **Bluetooth PIN pairing:** not yet tested against a target that requires
   a PIN.
-- **GDFU:** not yet tried at 433 or 915 MHz, or from the RAK4631 and the
-  XIAO + Wio boards.
 
 ## References
 
 - [Zephyr mcumgr / SMP](https://docs.zephyrproject.org/latest/services/device_mgmt/mcumgr.html)
 - [MCUboot](https://docs.mcuboot.com/)
-- [GDFU](https://github.com/jbrazio/gdfu): Nordic DFU over sub-GHz GFSK
+- [GDFU Updater](https://github.com/recrof/GDFU_updater): this project's
+  sub-GHz sibling, for targets running the
+  [GDFU bootloader](https://github.com/jbrazio/gdfu)
 - [MeshCore](https://github.com/meshcore-dev/MeshCore)

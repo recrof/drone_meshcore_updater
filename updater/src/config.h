@@ -237,37 +237,6 @@ struct app_config {
 	 * as `ble_name` and `min_rssi` not applying to a pinned peer. */
 	bool     wifi_ota;
 
-	/* GDFU radio profile — which frequency the GFSK link runs on:
-	 * 1 = 433.175 MHz, 2 = 864.100 MHz, 3 = 915.000 MHz.
-	 *
-	 * **Not negotiable at run time.** A GDFU bootloader is compiled for one
-	 * profile and refuses a START on any other, and two radios on different
-	 * frequencies simply never hear each other — so a wrong value here looks
-	 * exactly like "no target found". It has to match the profile the
-	 * targets' bootloaders were built with.
-	 *
-	 * Default 2 because every board that can run GDFU here carries an
-	 * 868/915 MHz front end; 433 MHz is the profile GDFU itself defaults to
-	 * and the only one validated end to end upstream, but on this hardware
-	 * the matching network and antenna are cut for the other band.
-	 *
-	 * Ignored on boards without an SX1262 (CONFIG_APP_GDFU unset). */
-	uint8_t  gdfu_profile;
-
-	/* GFSK transmit power, dBm, 10..22 — the SX1262's own output, before
-	 * any external PA (a RAK13302 adds ~8 dB on top).
-	 *
-	 * Used twice: for this radio from the first frame, and sent to the
-	 * target in SET_TX_POWER once it has accepted START, which is the only
-	 * way to raise *its* side of the link — a GDFU target transmits at a
-	 * compiled-in 10 dBm otherwise. Its range is the target's, which NACKs
-	 * anything outside 10..22.
-	 *
-	 * Default 10, the protocol's own default on both ends. Raising it is a
-	 * regulatory decision for the band in use, not a performance setting
-	 * this firmware should make for anyone. */
-	int8_t   gdfu_tx_power;
-
 	/* Idle gap inserted between consecutive firmware packets, in
 	 * milliseconds. 0 = send back-to-back.
 	 *

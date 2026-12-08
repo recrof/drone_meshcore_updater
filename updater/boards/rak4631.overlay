@@ -241,38 +241,3 @@
 		battery-voltage = &vbatt;
 	};
 };
-
-/*
- * ---- The on-module SX1262, for GDFU -------------------------------------
- *
- * Upstream's `lora` node is already `okay` on SPI1, which is what switches
- * CONFIG_APP_GDFU on for this board (updater/Kconfig): src/sx1262_gfsk.c
- * drives it straight from this node. Zephyr's LoRa driver stays off.
- *
- * **P1.05 is not an RX enable.** Upstream declares it `rx-enable-gpios`,
- * active low — so a driver following the binding would pull it *low* for
- * every receive. On a RAK4631 it is the power enable of the module's RF
- * switch (high = on; MeshCore's variants/rak4631 drives it high once and
- * leaves it), and toggling it per direction cuts the receive path exactly
- * when it is needed. Same correction ZephCore makes, for the same reason:
- * the property goes, and a hog holds the pin high from boot.
- *
- * DIO1 gets a pull-down so a floating line between packets cannot raise a
- * spurious edge. Note this module carries the RAK15001's QSPI on P0.03/26/
- * 29/30 and the radio on P1.10-15: separate pins, no sharing. The RAK3401
- * is the board where those collide — see its own devicetree.
- */
-&lora {
-	/delete-property/ rx-enable-gpios;
-	dio1-gpios = <&gpio1 15 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
-	rx-boosted;
-};
-
-&gpio1 {
-	sx1262_power_en {
-		gpio-hog;
-		gpios = <5 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "sx1262-power-en";
-	};
-};

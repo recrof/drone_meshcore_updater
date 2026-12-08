@@ -160,6 +160,16 @@ export const TUNING_PLATFORMS = {
      * 244 B/packet. */
     uniformFloorMs: 18,
   },
+  /* The nRF52840 does NOT want the nRF54L's erase pause — measured on hardware,
+   * 2026-12-08: erase_pause 100 overran the target's ring at page boundaries
+   * 5 times in 5; 150 completed. See updater/src/dfu_tuning.h. */
+  nordic_nrf52: {
+    label: "Nordic nRF52",
+    pkt_gap_ms: 4,
+    erase_pause_ms: 150,
+    measured: false,
+    uniformFloorMs: null,
+  },
   espressif: {
     label: "Espressif ESP32",
     pkt_gap_ms: 7,
@@ -208,6 +218,8 @@ export function platformFor(board) {
    * is measurably wrong for it. Order matters here. */
   if (/esp32c5/i.test(s)) return "espressif_c5";
   if (/esp32/i.test(s)) return "espressif";
+  /* Before the general nRF test, for the same reason as the C5 above. */
+  if (/nrf52/i.test(s)) return "nordic_nrf52";
   if (/nrf5/i.test(s)) return "nordic";
   /* Matches the board name, not a SoC string: Zephyr's target here is
    * "xiao_mg24/efr32mg24b220f1536im48", so either half would do — but a future
@@ -532,38 +544,6 @@ export const CONFIG_SCHEMA = [
            the chip's own maximum, so leaving it alone changes nothing, and it is
            ignored on a board with no WiFi radio. Same caveat as Bluetooth — and
            here the two radios share one antenna.`,
-  },
-
-  {
-    key: "gdfu_profile",
-    label: "gdfu_profile",
-    title: "GDFU frequency",
-    type: "select",
-    def: 2,
-    options: [
-      { value: 1, label: "1 — 433.175 MHz" },
-      { value: 2, label: "2 — 864.100 MHz" },
-      { value: 3, label: "3 — 915.000 MHz" },
-    ],
-    desc: `Which frequency the GDFU radio listens and transmits on. A GDFU bootloader
-           is built for one profile and never hears another, so a mismatch looks
-           exactly like "no target found" — set it to what the targets were built
-           with. Ignored on a board without an SX1262.`,
-  },
-
-  {
-    key: "gdfu_tx_power",
-    label: "gdfu_tx_power",
-    title: "GDFU transmit power",
-    type: "int",
-    def: 10,
-    min: 10,
-    max: 22,
-    unit: "dBm",
-    desc: `The SX1262's own output, before any external amplifier. Also sent to the
-           target once it accepts the transfer, which is the only way to raise its
-           side of the link. 10 is the protocol's default; going higher is a
-           regulatory decision for your band, not a speed setting.`,
   },
 
   {

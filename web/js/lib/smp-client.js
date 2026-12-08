@@ -157,7 +157,7 @@ export const RSSI_BANDS = [
 ];
 
 /* enum survey_kind in updater/src/survey.h. Numerically stable: on the wire. */
-export const SURVEY_KIND = { BLE: 1, WIFI: 2, GDFU: 3 };
+export const SURVEY_KIND = { BLE: 1, WIFI: 2 };
 
 /* SURVEY_F_* in the same header. One bitfield rather than two optional keys,
  * because the two radios have different interesting properties and a client
@@ -178,7 +178,7 @@ export function rssiBand(dbm) {
 }
 
 /* enum fw_transport_id in updater/src/firmware_inspect.h, as a bitmask. */
-export const TRANSPORT_BIT = { BLE: 1, WIFI: 2, GDFU: 4 };
+export const TRANSPORT_BIT = { BLE: 1, WIFI: 2 };
 
 /* enum fw_kind, same file. Numerically stable: these cross the wire. */
 /* Which application a device runs: the `app` field of fsxCaps(). Must equal

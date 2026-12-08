@@ -605,7 +605,7 @@ static int fsx_scan(struct smp_streamer *ctxt)
 	if (count == 0 || count > FSX_SCAN_MAX_ENTRIES) {
 		count = FSX_SCAN_MAX_ENTRIES;
 	}
-	if (kind != SURVEY_BLE && kind != SURVEY_WIFI && kind != SURVEY_GDFU) {
+	if (kind != SURVEY_BLE && kind != SURVEY_WIFI) {
 		return MGMT_ERR_EINVAL;
 	}
 

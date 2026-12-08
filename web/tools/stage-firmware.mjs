@@ -91,10 +91,6 @@ export const USB_METHODS = {
    * "how is the board reached". */
   rak4631: "nordic-serial-dfu",
 
-  /* Seeed's build of the same bootloader (OTAFIX 0.9.2, S140 7.3.0), so the
-   * XIAO's addresses. */
-  wio_tracker_l1: "nordic-serial-dfu",
-
   /* The Espressif ROM loader over USB-Serial-JTAG. Note neither of these has
    * a single-file artifact at all — see `parts` below. */
   xiao_esp32s3: "esptool",

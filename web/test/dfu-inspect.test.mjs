@@ -82,8 +82,6 @@ function cEnum(text, name) {
     c.FW_TRANSPORT_BLE === smp.TRANSPORT_BIT.BLE, `C ${c.FW_TRANSPORT_BLE}`);
   t("FW_TRANSPORT_WIFI matches the client's bit",
     c.FW_TRANSPORT_WIFI === smp.TRANSPORT_BIT.WIFI, `C ${c.FW_TRANSPORT_WIFI}`);
-  t("FW_TRANSPORT_GDFU matches the client's bit",
-    c.FW_TRANSPORT_GDFU === smp.TRANSPORT_BIT.GDFU, `C ${c.FW_TRANSPORT_GDFU}`);
   /* They are ORed into a mask, so they have to be distinct single bits —
    * an enum written 1,2,3 would make "BLE and WiFi" indistinguishable from
    * a third transport. */
@@ -95,8 +93,7 @@ function cEnum(text, name) {
    * mask the device sends. */
   t("firmware-image.js decodes with the same bits",
     fi.TRANSPORT_BIT[fi.TRANSPORT.BLE] === c.FW_TRANSPORT_BLE &&
-    fi.TRANSPORT_BIT[fi.TRANSPORT.WIFI] === c.FW_TRANSPORT_WIFI &&
-    fi.TRANSPORT_BIT[fi.TRANSPORT.GDFU] === c.FW_TRANSPORT_GDFU);
+    fi.TRANSPORT_BIT[fi.TRANSPORT.WIFI] === c.FW_TRANSPORT_WIFI);
 }
 
 /* --- the transport names the firmware matches on ------------------------
@@ -107,21 +104,8 @@ function cEnum(text, name) {
 {
   const names = [...impl.matchAll(/strcmp\(list\[i\]->name,\s*"([^"]+)"\)/g)].map(m => m[1]);
   t("firmware_transports matches the client's transport names",
-    names.includes(fi.TRANSPORT.BLE) && names.includes(fi.TRANSPORT.WIFI) &&
-    names.includes(fi.TRANSPORT.GDFU),
+    names.includes(fi.TRANSPORT.BLE) && names.includes(fi.TRANSPORT.WIFI),
     names.join(","));
-  t("the GDFU driver declares the name firmware_transports looks for",
-    readFileSync(join(SRC, "transport_gdfu.c"), "utf8")
-      .includes(`.name = "${fi.TRANSPORT.GDFU}"`));
-  {
-    const table = readFileSync(join(SRC, "dfu_transport.c"), "utf8");
-    t("the GDFU driver is in the transport table, behind CONFIG_APP_GDFU",
-      /#ifdef CONFIG_APP_GDFU(?:(?!#endif)[\s\S])*&dfu_transport_gdfu,/.test(table));
-  }
-  /* A name decides nothing for GDFU: it carries Bluetooth's .zip. */
-  t("no file name implies GDFU",
-    fi.transportForName("x.zip") === fi.TRANSPORT.BLE &&
-    !["a.zip", "a.bin", "a.gdfu", "a"].some((n) => fi.transportForName(n) === fi.TRANSPORT.GDFU));
 
   const tp = join(SRC, "dfu_transport.c");
   if (existsSync(tp)) {

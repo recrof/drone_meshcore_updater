@@ -79,19 +79,6 @@ import IconCycle from "./IconCycle.js";
  * discovering it mid-transfer. So the Bluetooth tab lists .zip and the WiFi
  * tab lists .bin — the same extension rule as `mapping_kind_mask()` on the
  * device.
- *
- * ---- The GDFU tab -------------------------------------------------------
- *
- * A third radio on some boards: an SX1262 listening for GDFU bootloader
- * beacons (jbrazio/gdfu). Shown only where the device reports one in `kinds`,
- * which also means only when the module actually answered at boot. Every row
- * is a bootloader already waiting for an image, so the "targets only" filter
- * has nothing to remove and is not offered. The row's id is `gdfu:<target
- * id>`, which the device's GDFU transport claims as a pin.
- *
- * Its payload is the same legacy .zip Bluetooth takes, so the file list is
- * the Bluetooth tab's — `transportForName()` cannot say GDFU from a name, and
- * must not, because the same file goes out over either.
  */
 export default {
   name: "ScannerDialog",
@@ -103,7 +90,6 @@ export default {
 
     const picking = ref("");
     const isBle = computed(() => scanKind.value === SURVEY_KIND.BLE);
-    const isGdfu = computed(() => scanKind.value === SURVEY_KIND.GDFU);
 
     /* **One setting per tab, not one shared between them.** They are different
      * questions — "hide anonymous beacons" and "show only the ElegantOTA access
@@ -134,10 +120,8 @@ export default {
     /* Until the device answers, assume Bluetooth only — every build ever
      * shipped has had it, and that assumption hides a tab rather than
      * offering one that cannot work. */
-    const hasKind = (k) =>
-      ((scanKinds.value ?? (1 << SURVEY_KIND.BLE)) & (1 << k)) !== 0;
-    const hasWifi = computed(() => hasKind(SURVEY_KIND.WIFI));
-    const hasGdfu = computed(() => hasKind(SURVEY_KIND.GDFU));
+    const hasWifi = computed(() =>
+      ((scanKinds.value ?? (1 << SURVEY_KIND.BLE)) & (1 << SURVEY_KIND.WIFI)) !== 0);
 
     /* Sorted here rather than on the device. The firmware returns insertion
      * order on purpose — signal moves between polls, and a list that reordered
@@ -163,7 +147,7 @@ export default {
           interesting: (e.fl & (SURVEY_FLAG.MATCH | SURVEY_FLAG.DFU)) !== 0,
         };
       });
-      const shown = targetsOnly.value && !isGdfu.value
+      const shown = targetsOnly.value
         ? all.filter((e) => (isBle.value ? (e.dfu || e.name) : e.match))
         : all;
       /* Interesting rows first, then by signal. Sorting on signal alone put
@@ -179,12 +163,7 @@ export default {
      * ways: which files to offer, whether the device can send them at all,
      * and what the confirm dialog should say. */
     const tabTransport = computed(() =>
-      isBle.value ? TRANSPORT.BLE : isGdfu.value ? TRANSPORT.GDFU : TRANSPORT.WIFI);
-
-    /* What a file's name has to imply to be offered on this tab. Not the
-     * same thing as tabTransport: GDFU carries Bluetooth's .zip. */
-    const tabPayload = computed(() =>
-      isGdfu.value ? TRANSPORT.BLE : tabTransport.value);
+      isBle.value ? TRANSPORT.BLE : TRANSPORT.WIFI);
 
     /* Whether the *device* can drive that transport, asked of it at connect
      * rather than inferred from the board — the same fsxCaps answer the file
@@ -201,7 +180,7 @@ export default {
      * the device already makes to a point after the operator has committed. */
     const candidates = computed(() =>
       entries.value
-        .filter((e) => e.type !== 1 && transportForName(e.name) === tabPayload.value)
+        .filter((e) => e.type !== 1 && transportForName(e.name) === tabTransport.value)
         .map((e) => {
           const full = joinPath(path.value, e.name);
           return { name: e.name, full, size: e.size, info: fileInfo[full] ?? null };
@@ -221,13 +200,12 @@ export default {
     const flashBlocked = (row) => {
       if (dfuActive.value) return "A firmware update is already running.";
       if (!tabSupported.value) {
-        if (isGdfu.value) return "This updater does not report the GDFU transport.";
         return isBle.value
           ? "This updater does not report the Bluetooth DFU transport."
           : "This updater has no WiFi transport, so it cannot reach an " +
             "access point.";
       }
-      if (!isBle.value && !isGdfu.value && row.secure) {
+      if (!isBle.value && row.secure) {
         return "This network is encrypted, so it is not a MeshCore OTA " +
                "access point — that one is always open.";
       }
@@ -252,7 +230,7 @@ export default {
     return {
       scannerOpen, scanning, scanError, closeScanner, rows, hidden,
       picking, togglePick, candidates, pick, targetsOnly, fmtSize,
-      RSSI_BANDS, dfuActive, isBle, isGdfu, hasWifi, hasGdfu, scanKind, setScanKind,
+      RSSI_BANDS, dfuActive, isBle, hasWifi, scanKind, setScanKind,
       SURVEY_KIND, scanAuto, setScanAuto, refreshScan, scanRefreshing,
       bleTargetsOnly, wifiTargetsOnly, flashBlocked, tabSupported,
     };
@@ -290,32 +268,18 @@ export default {
                          :playing="isBle && scanning"/>
               Bluetooth
             </button>
-            <button v-if="hasWifi" role="tab"
-                    :aria-selected="scanKind === SURVEY_KIND.WIFI"
-                    :class="{ on: scanKind === SURVEY_KIND.WIFI }"
+            <button v-if="hasWifi" role="tab" :aria-selected="!isBle"
+                    :class="{ on: !isBle }"
                     @click="setScanKind(SURVEY_KIND.WIFI)">
               <IconCycle :names="['wifi_1_bar', 'wifi_2_bar', 'wifi']" :size="18"
-                         :playing="scanKind === SURVEY_KIND.WIFI && scanning"/>
+                         :playing="!isBle && scanning"/>
               WiFi
-            </button>
-            <button v-if="hasGdfu" role="tab" :aria-selected="isGdfu"
-                    :class="{ on: isGdfu }"
-                    @click="setScanKind(SURVEY_KIND.GDFU)">
-              <IconCycle :names="['radar']" :size="18"
-                         :playing="isGdfu && scanning"/>
-              GDFU
             </button>
           </div>
 
           <!-- Never hidden, unlike the per-key help in the config editor: this
                is the one line that explains why a number the operator can see
                is being called bad. -->
-          <p class="scan-legend" v-if="isGdfu">
-            GDFU bootloaders heard on this updater's LoRa radio, at the
-            frequency <code>gdfu_profile</code> selects. Every packet is
-            acknowledged and resent on loss, so a weak link here is slower
-            rather than fatal. The bands below are Bluetooth's.
-          </p>
           <p class="scan-legend">
             Signal is measured for a firmware transfer, which has no resume —
             a drop part-way costs the whole image.
@@ -326,7 +290,7 @@ export default {
 
           <div class="cfg-banner warn" v-if="scanError">{{ scanError }}</div>
 
-          <label class="scan-filter" v-if="!isGdfu">
+          <label class="scan-filter">
             <input type="checkbox" v-model="targetsOnly">
             {{ isBle ? "Only named devices and DFU targets"
                      : "Only MeshCore-OTA access points" }}
@@ -345,9 +309,9 @@ export default {
                    of it. It also puts the two variable-width columns at the
                    ends rather than sandwiching the name. -->
               <tr>
-                <th>{{ isBle ? "Device" : isGdfu ? "Board" : "Network" }}</th>
+                <th>{{ isBle ? "Device" : "Network" }}</th>
                 <th>Signal</th>
-                <th>{{ isBle ? "Address" : isGdfu ? "Target ID" : "BSSID" }}</th>
+                <th>{{ isBle ? "Address" : "BSSID" }}</th>
                 <th></th>
               </tr>
             </thead>
@@ -369,7 +333,7 @@ export default {
                     {{ r.label }}
                     <span class="scan-badge" v-if="r.dfu"
                           title="Advertises the Nordic Legacy DFU service">DFU</span>
-                    <span class="scan-badge lock" v-if="!isBle && !isGdfu && r.secure"
+                    <span class="scan-badge lock" v-if="!isBle && r.secure"
                           title="Encrypted network">🔒</span>
                   </td>
                   <td class="scan-sig-cell" :title="r.bandLabel + ' — best ' + r.best + ' dBm over ' + r.n + ' sightings'">
@@ -392,7 +356,7 @@ export default {
                        stays as the smaller diagnostic it always was. -->
                   <td class="scan-id">
                     <code>{{ r.id }}</code>
-                    <span v-if="!isBle && !isGdfu" class="muted">ch {{ r.ch }}</span>
+                    <span v-if="!isBle" class="muted">ch {{ r.ch }}</span>
                   </td>
                   <td class="actions">
                     <!-- The glyph belongs to the Flash state only. Carrying
@@ -415,8 +379,8 @@ export default {
                 <tr v-if="picking === r.id" class="scan-pick-row">
                   <td colspan="4">
                     <p class="muted" v-if="!candidates.length">
-                      {{ isBle || isGdfu
-                         ? "No .zip firmware packages on the device. Upload one first."
+                      {{ isBle
+                         ? "No Bluetooth-flashable files on the device. Upload a .zip first."
                          : "No WiFi-flashable files on the device. Upload a .bin first." }}
                     </p>
                     <button v-for="c in candidates" :key="c.full"

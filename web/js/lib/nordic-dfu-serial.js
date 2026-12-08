@@ -154,7 +154,6 @@ const bootloader = (appStart, softDevice) => ({
  */
 export const BOOTLOADERS = {
   xiao_ble: bootloader(0x27000, "S140 7.3.0"),
-  wio_tracker_l1: bootloader(0x27000, "S140 7.3.0"),
   rak4631: bootloader(0x26000, "S140 6.1.1"),
 };
 

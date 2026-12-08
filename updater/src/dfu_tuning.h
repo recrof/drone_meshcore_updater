@@ -139,6 +139,25 @@
 #define DFU_PKT_GAP_MS_DEFAULT     4
 #define DFU_ERASE_PAUSE_MS_DEFAULT 100
 
+#elif defined(CONFIG_SOC_SERIES_NRF52)
+
+/*
+ * nRF52840 (XIAO nRF52840, RAK4631). Measured 2026-12-08: XIAO nRF52840
+ * updater to a XIAO nRF52840 + Wio repeater (OTAFIX 2.3 bootloader), 50 cm,
+ * 387,752 B, browser SMP link open throughout.
+ *
+ *     gap=4 erase=100 (the nRF54L's)  5 of 5 rejected (OPERATION FAILED) at
+ *                                     16-119 KB, 4 of them 1-2 packets into
+ *                                     a new page: the ring overflowed during
+ *                                     the erase (Trap 4). ~18 KB/s until then
+ *     gap=4 erase=150                 completed first time, 15.0 KB/s
+ *
+ * The same move fixed the ESP32-S3; the gap was never the problem. One
+ * completed run, so 150 is a working point, not a boundary.
+ */
+#define DFU_PKT_GAP_MS_DEFAULT     4
+#define DFU_ERASE_PAUSE_MS_DEFAULT 150
+
 #elif defined(CONFIG_SOC_FAMILY_NORDIC_NRF)
 
 /* Measured on the nRF54L, and unchanged since. Per-packet tracing put gap=2 on
@@ -152,9 +171,8 @@
  *
  * 4 ms sits clear of that threshold, at ~22 ms per 4 KB.
  *
- * The nRF52840 has never been measured separately. It shares the family
- * default because it shares the controller, which is the thing that matters
- * here — not because anyone has run the numbers on it.
+ * The nRF52840 has its own branch above: with these numbers it overran the
+ * target's ring at page boundaries.
  */
 #define DFU_PKT_GAP_MS_DEFAULT     4
 #define DFU_ERASE_PAUSE_MS_DEFAULT 100

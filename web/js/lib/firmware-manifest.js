@@ -93,10 +93,6 @@ export const entriesWithDfu = (index) => index.boards.filter(b => b.dfu);
 export const BOARD_LABELS = {
   xiao_nrf54lm20a: "XIAO nRF54LM20A",
   xiao_ble: "XIAO nRF52840",
-  /* A variant that IS a different artifact: the Wio-SX1262 build carries the
-   * GDFU transport. Keyed `name/variant`, which boardLabel() asks first. */
-  "xiao_ble/wio": "XIAO nRF52840 + Wio-SX1262",
-  wio_tracker_l1: "Wio Tracker L1",
   rak4631: "RAK4631",
   xiao_esp32s3: "XIAO ESP32-S3",
   xiao_esp32c5: "XIAO ESP32-C5",
@@ -107,11 +103,7 @@ export const boardName = (target) => String(target ?? "").split("/")[0];
 
 /** A name to show. Falls back to the raw target rather than to nothing: an
  *  unlabelled board is still selectable, just ugly. */
-export const boardLabel = (target) => {
-  const [name, , variant] = String(target ?? "").split("/");
-  return (variant && BOARD_LABELS[`${name}/${variant}`])
-    ?? BOARD_LABELS[name] ?? String(target ?? "");
-};
+export const boardLabel = (target) => BOARD_LABELS[boardName(target)] ?? String(target ?? "");
 
 /** Every entry a USB flasher could write, given a set of method names. */
 export function usbEntries(index, methods) {

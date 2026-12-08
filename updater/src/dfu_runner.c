@@ -158,10 +158,6 @@ static char             s_passkey[APP_CONFIG_PIN_MAX];
 /* How long a single transport gets to look, when there is more than one to
  * share the window with. Only used in that case — see find_target(). */
 #define SCAN_SLICE_MS 10000
-/* The slice for a transport that has been listening in the background all
- * along (one with `arm`, see dfu_transport.h). Its find() only has to read
- * what it already heard, so a long turn would just be Bluetooth not scanning. */
-#define SCAN_SLICE_BG_MS 500
 
 /*
  * Which payload shapes could this mapping select?
@@ -231,10 +227,6 @@ static uint8_t mapping_kind_mask(const char *mapping)
  * Returns 0 with `out` populated, -ETIMEDOUT if every transport's window
  * expired quietly, or the last real error if one of them actually failed.
  */
-static int find_loop(struct dfu_target *out, const struct app_config *cfg,
-		     const struct dfu_transport *const *usable, size_t n,
-		     uint32_t configured, bool forever);
-
 static int find_target(struct dfu_target *out, const struct app_config *cfg,
 		       uint8_t kind_mask, const char *pin)
 {
@@ -280,77 +272,31 @@ static int find_target(struct dfu_target *out, const struct app_config *cfg,
 		return -ENOTSUP;
 	}
 
+	/* A pinned target names one peer, so alternating transports to look
+	 * for it makes no sense: the pin either belongs to one of them or to
+	 * none. Slicing the window would only delay the -EINVAL. */
+	if (pinned && n > 1) {
+		LOG_INF("pinned target — %zu transports offered, trying %s only",
+			n, usable[0]->name);
+		n = 1;
+	}
+
 	const uint32_t configured = (uint32_t)cfg->scan_timeout * 1000u;
 	const bool forever = (cfg->scan_timeout == 0);
 
-	/* A pinned target names one peer, so alternating transports to look
-	 * for it makes no sense: the pin belongs to one of them or to none.
-	 *
-	 * Which one is no longer "the first in the table". A `.zip` used to
-	 * mean Bluetooth and nothing else, so the first usable transport was
-	 * the only candidate; with GDFU carrying the same package, a `.zip`
-	 * pinned to "gdfu:1A2B3C4D" offers both, and handing that pin to the
-	 * BLE driver alone failed the run as an unparseable address. So each is
-	 * asked in turn, and one that answers -EINVAL — "that pin is not mine"
-	 * — passes it on. A transport that *claims* the pin gets the whole
-	 * window, as before. */
-	if (pinned) {
-		int rc = -EINVAL;
-
-		for (size_t i = 0; i < n; i++) {
-			memset(out, 0, sizeof(*out));
-			out->tp = usable[i];
-			rc = usable[i]->find(out, cfg, configured, pin);
-			if (rc != -EINVAL) {
-				if (rc == 0) {
-					LOG_INF("found '%s' via %s", out->name,
-						usable[i]->name);
-				}
-				break;
-			}
-		}
-		return rc;
-	}
-
-	/* Arm every transport that can listen alongside the others, for the
-	 * whole search — see `arm` in dfu_transport.h. Disarmed on every way
-	 * out of the loop below, which is why the loop is a separate function. */
-	for (size_t i = 0; i < n; i++) {
-		if (usable[i]->arm != NULL && usable[i]->arm(cfg) < 0) {
-			LOG_WRN("%s could not start listening", usable[i]->name);
-		}
-	}
-	int rc = find_loop(out, cfg, usable, n, configured, forever);
-
-	for (size_t i = 0; i < n; i++) {
-		if (usable[i]->disarm != NULL) {
-			usable[i]->disarm();
-		}
-	}
-	return rc;
-}
-
-static int find_loop(struct dfu_target *out, const struct app_config *cfg,
-		     const struct dfu_transport *const *usable, size_t n,
-		     uint32_t configured, bool forever)
-{
 	int last_err = -ETIMEDOUT;
 	uint32_t spent = 0;
 
 	for (;;) {
 		for (size_t i = 0; i < n; i++) {
 			uint32_t slice;
-			/* A background listener's turn is short whatever the
-			 * budget: it has been hearing everything all along. */
-			const uint32_t full = (usable[i]->arm != NULL && n > 1)
-					      ? SCAN_SLICE_BG_MS : SCAN_SLICE_MS;
 			if (n == 1) {
 				slice = configured;      /* 0 stays 0: forever */
 			} else if (forever) {
-				slice = full;
+				slice = SCAN_SLICE_MS;
 			} else {
 				uint32_t left = (spent < configured) ? configured - spent : 0;
-				slice = MIN(left, full);
+				slice = MIN(left, (uint32_t)SCAN_SLICE_MS);
 				if (slice == 0) {
 					return last_err;
 				}
@@ -359,15 +305,10 @@ static int find_loop(struct dfu_target *out, const struct app_config *cfg,
 			memset(out, 0, sizeof(*out));
 			out->tp = usable[i];
 
-			/* DBG for the background listener's turn: it comes
-			 * round every ten seconds of a forever-search and says
-			 * nothing the next line would not. */
-			if (n > 1 && usable[i]->arm == NULL) {
+			if (n > 1) {
 				LOG_INF("scanning via %s (%u ms)", usable[i]->name, slice);
-			} else if (n > 1) {
-				LOG_DBG("checking %s (%u ms)", usable[i]->name, slice);
 			}
-			int rc = usable[i]->find(out, cfg, slice, NULL);
+			int rc = usable[i]->find(out, cfg, slice, pin);
 			if (rc == -ECANCELED) {
 				return rc;   /* stopped — not a transport fault */
 			}
@@ -694,12 +635,10 @@ static void run_thread(void *a, void *b, void *c)
 			if (auto_mode && !chained_from_bl &&
 			    payload.kind == DFU_PAYLOAD_ZIP &&
 			    (payload.zip.type & (FW_TYPE_SOFTDEVICE | FW_TYPE_BOOTLOADER))) {
-				/* The transport's own pin for this peer — a
-				 * Bluetooth address or a GDFU target ID. Both
-				 * bootloaders come back where they were left:
-				 * OTAFIX at the address the package went to,
-				 * GDFU under the same FICR-derived ID. */
-				snprintf(chain_pin, sizeof(chain_pin), "%s", target.pin);
+				char addr[BT_ADDR_LE_STR_LEN];
+
+				bt_addr_le_to_str(&target.ble.addr, addr, sizeof(addr));
+				snprintf(chain_pin, sizeof(chain_pin), "%s", addr);
 				snprintf(chain_bl, sizeof(chain_bl), "%s", path_held);
 				firmware_zip_close();
 				bundle_open = false;

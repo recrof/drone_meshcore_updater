@@ -38,20 +38,14 @@ enum survey_kind {
 	SURVEY_NONE = 0,
 	SURVEY_BLE  = 1,
 	SURVEY_WIFI = 2,
-	/* GDFU targets' GFSK beacons, on the SX1262. Only boards with one
-	 * (CONFIG_APP_GDFU), and only when the module actually answered —
-	 * see survey_kinds_available(). A row's `id` is its pin,
-	 * "gdfu:1A2B3C4D", ready to hand straight back to TRIGGER_DFU. */
-	SURVEY_GDFU = 3,
+	/* 3 is reserved: GDFU beacons, in v2.5 and in GDFU Updater. Do not reuse. */
 };
 
 /* Flags on a row. Deliberately one field rather than two optional ones: the
  * two kinds have different interesting properties and a client renders one
  * column per tab, so a shared bitfield keeps the wire format from growing a
  * union it would have to explain. */
-#define SURVEY_F_DFU    BIT(0)   /* BLE: advertises the Legacy DFU service.
-				  * GDFU: always — a beacon *is* a bootloader
-				  * waiting for an update. */
+#define SURVEY_F_DFU    BIT(0)   /* BLE: advertises the Legacy DFU service */
 #define SURVEY_F_SECURE BIT(1)   /* WiFi: anything other than an open network */
 /* This row is one an *automatic* run would have gone for: a Bluetooth name
  * matching `ble_name`, or the ElegantOTA access point. Computed on the device
@@ -74,8 +68,7 @@ struct survey_row {
 	int8_t   rssi;
 	int8_t   best;
 	uint16_t count;
-	uint8_t  channel;               /* WiFi: channel. GDFU: the board ID
-					 * from the beacon. 0 for Bluetooth */
+	uint8_t  channel;               /* WiFi only; 0 for Bluetooth */
 	uint8_t  flags;                 /* SURVEY_F_* */
 };
 

@@ -50,13 +50,8 @@ enum fw_transport_id {
 	FW_TRANSPORT_NONE = 0,
 	FW_TRANSPORT_BLE  = 1,     /* ble-legacy-dfu */
 	FW_TRANSPORT_WIFI = 2,     /* wifi-elegantota */
-	/* gdfu. Never what a file *needs*: GDFU carries the same legacy package
-	 * as ble-legacy-dfu, which every build has, so a .zip still inspects
-	 * as FW_TRANSPORT_BLE. It appears only in firmware_transports() — the
-	 * CAPS answer — which is how a client learns this board can also reach
-	 * a GDFU target and offers the scanner's GDFU tab. A bit, like the
-	 * others, because that answer is a mask of them. */
-	FW_TRANSPORT_GDFU = 4,
+	/* 4 is reserved: GDFU, in v2.5 and in GDFU Updater (recrof/GDFU_updater),
+	 * which moved it out of this project. Do not reuse it. */
 };
 
 #define FW_INSPECT_REASON_MAX 128

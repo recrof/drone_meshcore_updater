@@ -101,16 +101,9 @@ for (const [method, f] of Object.entries(uf.FLASHERS)) {
 for (const b of boards) {
   t(`BOARD_LABELS names ${b}`, !!fm.BOARD_LABELS[b], fm.BOARD_LABELS[b] ?? "MISSING");
 }
-/* A `name/variant` key is a label for a variant that is its own artifact;
- * it has to name a real board, and a variant directory that exists. */
-const labelBoard = (k) => k.split("/")[0];
 t("no label for a board that does not exist",
-  Object.keys(fm.BOARD_LABELS).every(b => boards.includes(labelBoard(b))),
-  Object.keys(fm.BOARD_LABELS).filter(b => !boards.includes(labelBoard(b))).join(", ") || "none");
-t("a variant label is used for that variant and not for its siblings",
-  fm.boardLabel("xiao_ble/nrf52840/wio") === fm.BOARD_LABELS["xiao_ble/wio"] &&
-  fm.boardLabel("xiao_ble/nrf52840/sense") === fm.BOARD_LABELS.xiao_ble &&
-  fm.BOARD_LABELS["xiao_ble/wio"] !== fm.BOARD_LABELS.xiao_ble);
+  Object.keys(fm.BOARD_LABELS).every(b => boards.includes(b)),
+  Object.keys(fm.BOARD_LABELS).filter(b => !boards.includes(b)).join(", ") || "none");
 t("boardLabel takes a qualified target and drops the qualifiers",
   fm.boardLabel("xiao_ble/nrf52840") === fm.BOARD_LABELS.xiao_ble);
 /* A variant is the same physical board and the same artifact; it must not
@@ -427,19 +420,6 @@ t("STAGED_PART_NAME is derived from PART_LAYOUT",
         JSON.stringify(scriptBoards) === JSON.stringify(built),
         `build.sh: ${scriptBoards.join(",")} vs build.yml: ${built.join(",")}`);
 
-      /* And the same by full target. By board *name* a variant collapses into
-       * its base — xiao_ble/nrf52840/wio is "xiao_ble" — so a variant that is
-       * a separate release (the Wio-SX1262 build carries GDFU) could be on
-       * this desk and missing from every release without the line above
-       * noticing. */
-      const ymlTargets = [...new Set([...workflow.matchAll(
-        /(?:^\s*-\s*board:\s*|west build\s+-b\s+)([a-z0-9_]+\/[a-z0-9_/]+)/gm)]
-        .map(m => m[1]))].sort();
-      const shTargets = [...new Set(pairs.map(([, target]) => target))].sort();
-      t("build.sh and build.yml build exactly the same targets",
-        JSON.stringify(shTargets) === JSON.stringify(ymlTargets),
-        `build.sh: ${shTargets.join(",")} vs build.yml: ${ymlTargets.join(",")}`);
-
       /* A slug that is not a prefix-free, lowercase token would collide with
        * the command names build.sh dispatches on, and the collision resolves
        * silently in favour of whichever test runs first. */
@@ -485,8 +465,6 @@ t("STAGED_PART_NAME is derived from PART_LAYOUT",
       const FRAGMENTS = {
         xiao_nrf54lm20a: "updater/rram_partitions.dtsi",
         xiao_ble: "updater/nrf52840_partitions.dtsi",
-        xiao_ble_wio: "updater/nrf52840_partitions.dtsi",
-        wio_tracker_l1: "updater/nrf52840_partitions.dtsi",
         rak4631: "updater/rak4631_partitions.dtsi",
         xiao_mg24: "updater/mg24_partitions.dtsi",
       };

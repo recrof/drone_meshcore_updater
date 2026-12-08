@@ -48,12 +48,6 @@ int firmware_map_resolve(const char *peer_name, const char *mapping,
 			 const char *dir, char *out_path, size_t out_sz,
 			 char *err, size_t err_sz);
 
-/* Would some rule's name half select this peer? The question
- * firmware_map_resolve() asks first, without touching the filesystem — for a
- * transport whose peers carry no name of their own to filter on (GDFU), the
- * mapping *is* the filter, and the scanner marks rows with it. */
-bool firmware_map_name_matches(const char *peer_name, const char *mapping);
-
 /* Glob matcher used above. Supports '*' (any run) and '?' (one char).
  * Exposed for testing.
  */

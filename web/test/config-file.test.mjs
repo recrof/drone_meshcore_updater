@@ -32,8 +32,6 @@ const FIRMWARE_DEFAULTS = {
   scan_timeout: 0,
   scan_debug: false, wifi_ota: true, pkt_gap_ms: 4, erase_pause_ms: 100,
   erase_inflight: 0,
-  /* config.c's apply_defaults(): 864.1 MHz, and GDFU's own 10 dBm. */
-  gdfu_profile: 2, gdfu_tx_power: 10,
   /* All three default off, and for the same reason rather than by habit:
    * auto_flash arms the device at power-on, ext_antenna points the radio at a
    * connector that may have nothing on it, and fast_charge doubles the current
@@ -110,6 +108,7 @@ for (const [k, v] of Object.entries(FIRMWARE_DEFAULTS)) {
   const FAMILY_TO_PLATFORM = {
     CONFIG_SOC_SERIES_ESP32C5: "espressif_c5",
     CONFIG_SOC_FAMILY_ESPRESSIF_ESP32: "espressif",
+    CONFIG_SOC_SERIES_NRF52: "nordic_nrf52",
     CONFIG_SOC_FAMILY_NORDIC_NRF: "nordic",
     CONFIG_SOC_FAMILY_SILABS_S2: "silabs",
   };
@@ -173,8 +172,9 @@ for (const [k, v] of Object.entries(FIRMWARE_DEFAULTS)) {
 {
   const cases = [
     ["xiao_nrf54lm20a/nrf54lm20a/cpuapp", "nordic"],
-    ["xiao_ble/nrf52840", "nordic"],
-    ["xiao_ble/nrf52840/sense", "nordic"],
+    ["xiao_ble/nrf52840", "nordic_nrf52"],
+    ["xiao_ble/nrf52840/sense", "nordic_nrf52"],
+    ["rak4631/nrf52840", "nordic_nrf52"],
     ["xiao_esp32s3/esp32s3/procpu", "espressif"],
     ["xiao_esp32c6/esp32c6/hpcore", "espressif"],
     ["xiao_esp32c5/esp32c5/hpcore", "espressif_c5"],
@@ -412,16 +412,6 @@ t("erase_inflight=6 warns (measured to fail)",
   advisories({ ...d, erase_inflight: 6 }).some(s => /ring/.test(s)));
 t("erase_inflight=3 does not warn",
   !advisories({ ...d, erase_inflight: 3 }).some(s => /ring/.test(s)));
-{
-  const c = readFileSync(new URL("../../updater/src/config.c", import.meta.url), "utf8");
-  const g = CONFIG_SCHEMA.find(e => e.key === "gdfu_tx_power");
-  t("gdfu_tx_power range matches apply_kv (10..22)",
-    g.min === 10 && g.max === 22 && /n >= 10 && n <= 22\) c->gdfu_tx_power/.test(c));
-  const pr = CONFIG_SCHEMA.find(e => e.key === "gdfu_profile");
-  t("gdfu_profile offers exactly apply_kv's 1..3",
-    JSON.stringify(pr.options.map(o => o.value)) === "[1,2,3]" &&
-    /n >= 1 && n <= 3\) c->gdfu_profile/.test(c));
-}
 t("erase_inflight range matches apply_kv (0..8)",
   !validateField(FIELDS.erase_inflight, 8) && !!validateField(FIELDS.erase_inflight, 9));
 t("too short an erase pause warns",

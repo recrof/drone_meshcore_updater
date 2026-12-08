@@ -16,10 +16,6 @@
 #include "wifi_survey.h"
 #include "elegantota.h"
 #endif
-#if defined(CONFIG_APP_GDFU)
-#include "gdfu.h"
-#include "firmware_map.h"
-#endif
 
 LOG_MODULE_REGISTER(survey, LOG_LEVEL_INF);
 
@@ -30,14 +26,6 @@ uint8_t survey_kinds_available(void)
 	uint8_t m = BIT(SURVEY_BLE);
 #if defined(CONFIG_WIFI)
 	m |= BIT(SURVEY_WIFI);
-#endif
-#if defined(CONFIG_APP_GDFU)
-	/* Asked of the radio, not the build: the XIAO nRF52840 + Wio image
-	 * is the same whether or not the module is plugged in, and a tab that
-	 * can only ever show an empty table is a tab that looks broken. */
-	if (gdfu_radio_present()) {
-		m |= BIT(SURVEY_GDFU);
-	}
 #endif
 	return m;
 }
@@ -50,9 +38,6 @@ void survey_stop(void)
 	ble_scanner_survey_stop();
 #if defined(CONFIG_WIFI)
 	wifi_survey_stop();
-#endif
-#if defined(CONFIG_APP_GDFU)
-	gdfu_survey_stop();
 #endif
 	s_kind = SURVEY_NONE;
 }
@@ -93,16 +78,6 @@ int survey_start(enum survey_kind kind, bool reset)
 		rc = wifi_survey_start();
 		break;
 #endif
-#if defined(CONFIG_APP_GDFU)
-	case SURVEY_GDFU:
-		/* Starting a survey that was not running clears its table, as
-		 * the other two do — so a reset is a stop and this. */
-		if (s_kind != SURVEY_GDFU) {
-			gdfu_table_clear();
-		}
-		rc = gdfu_survey_start();
-		break;
-#endif
 	default:
 		return -ENOTSUP;
 	}
@@ -117,9 +92,6 @@ enum survey_kind survey_active(void)
 	if (ble_scanner_survey_active()) return SURVEY_BLE;
 #if defined(CONFIG_WIFI)
 	if (wifi_survey_active()) return SURVEY_WIFI;
-#endif
-#if defined(CONFIG_APP_GDFU)
-	if (gdfu_survey_active()) return SURVEY_GDFU;
 #endif
 	/* Neither radio is scanning, whatever s_kind last recorded — the idle
 	 * watchdogs stop themselves and do not report back, so the radios are
@@ -214,52 +186,6 @@ size_t survey_get(struct survey_row *out, size_t max, size_t off, size_t *total)
 				/* The one network this updater can actually
 				 * reach a target through. */
 				if (!strcmp(tmp[i].ssid, OTA_SSID)) {
-					r->flags |= SURVEY_F_MATCH;
-				}
-			}
-			written += n;
-		}
-		if (total) *total = held;
-		return written;
-	}
-#endif
-#if defined(CONFIG_APP_GDFU)
-	case SURVEY_GDFU: {
-		struct gdfu_beacon tmp[4];
-		size_t written = 0;
-		size_t held = 0;
-		while (written < max) {
-			size_t n = gdfu_table_get(tmp, MIN(ARRAY_SIZE(tmp), max - written),
-						  off + written, &held);
-			if (n == 0) break;
-			for (size_t i = 0; i < n; i++) {
-				struct survey_row *r = &out[written + i];
-				const char *board = gdfu_board_name(tmp[i].board_id);
-				char full[64];
-
-				memset(r, 0, sizeof(*r));
-				gdfu_pin_format(r->id, sizeof(r->id), tmp[i].target_id);
-				/* The board alone: the target ID is already the
-				 * row's id, and the whole runner name would not
-				 * fit in 32 characters. */
-				if (board) {
-					snprintf(r->name, sizeof(r->name), "%s", board);
-				} else {
-					snprintf(r->name, sizeof(r->name), "board %u",
-						 tmp[i].board_id);
-				}
-				r->rssi    = tmp[i].rssi;
-				r->best    = tmp[i].best;
-				r->count   = tmp[i].count;
-				r->channel = tmp[i].board_id;
-				r->flags   = SURVEY_F_DFU;
-				/* "Would auto-flash go for this?" — against the
-				 * same name the runner will use, so the answer
-				 * cannot differ from what a run then does. */
-				gdfu_target_name(full, sizeof(full), tmp[i].board_id,
-						 tmp[i].target_id);
-				if (cfg != NULL && tmp[i].profile == cfg->gdfu_profile &&
-				    firmware_map_name_matches(full, cfg->ble_firmware_mapping)) {
 					r->flags |= SURVEY_F_MATCH;
 				}
 			}
